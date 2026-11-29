@@ -27,7 +27,7 @@ SECTIONS
     .data : ALIGN(8) { *(.data*) }
 
     __image_end = .;
-    __payload_size = (__image_end + 0x1FFFFF) & ~0x1FFFFF;
+    __payload_size = __image_end;
 
     .bss : ALIGN(16) {
         __bss_start = .;
