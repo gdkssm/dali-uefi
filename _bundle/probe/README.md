@@ -49,7 +49,40 @@
 - `logs/` — 内核控制台、panic 记录、`config.gz` 等
 - `linux/` — initramfs 构建原料与脚本
 
-## 下一步
+## 2026-11-29 晚：B 槽注入实验结论
 
-把精简 initramfs（busybox + musl + `/init`）**合并进 `vendor_boot_b` 的 ramdisk**，
-再切 B 槽启动，验证 `rdinit=/init` 是否生效。
+### 硬约束（新增）
+
+- **A 槽只做 Android，禁止任何实验写入**。所有实验只碰 `boot_b` / `init_boot_b` / `vendor_boot_b` / `vbmeta_b`。
+- **`lk_a` / `lk_b` 一律不写**（当晚有一次经用户明确授权把 `lk_b` 写成 `lk_a` 的代码，之后应恢复原样）。
+
+### 已证实
+
+1. 只要**保持镜像布局**，LK 会加载并跳转自定义内核：
+   `kernel_sz=0x01082c34` → `decompress kernel image...` → `lk finished --> jump to linux kernel 64Bit`。
+2. AVB 对哈希不匹配**容忍**（`avb_ret = 0`），卡人的不是哈希而是镜像结构。
+3. **整镜像重建 `vendor_boot_b` 会被 LK 拒绝**（`load_bootinfo_from_hdr:79: invalid boot image header`）；
+   **原地替换 ramdisk 区域**（其余字节与 footer 保持不变）则可以通过。
+4. 内核最终执行的仍是 **Android 的 init**（`init: init first stage started!`），
+   我们追加到 `init_boot_b` ramdisk 里的 `/init` 没有被采用。
+5. 槽 B 的 Android init 会因 `partition(s) not found ... super, vbmeta_b` 而 panic —— B 槽本质上没有可用 system。
+6. 我们的 cpio 生成器曾有对齐 bug（应按 `110 + namesize` 对齐），已修复。
+
+### 结论
+
+**initramfs 路线在 B 槽不可行**。B 槽没有 system，内核的 init 又被 Android ramdisk 占用。
+
+### 下一步：裸机 BootShim（B 槽）
+
+已被验证可行的事实：LK 会把 boot 分区内容当作内核加载并**直接跳转执行**（早期 gzip 探针即如此）。
+
+因此把 **BootShim（aarch64 裸机载荷）** 放进 `boot_b`：
+
+1. EL1 接手、踢看门狗（`*(u32*)0x1C010008 = 0x1971`）；
+2. 把自己搬到安全地址（避免与内核目标地址 `0x80080000` 冲突）；
+3. 把内嵌的 Linux `Image`（约 37 MB）搬到 `0x80080000`；
+4. 修补 FDT `/chosen` 的 `linux,initrd-start/end` 指向内嵌 initramfs；
+5. 原样传递 LK 已准备好的 DTB（`x0`），跳转内核入口。
+
+不依赖 `system_b`、不依赖 Android 的 initramfs，只需要"LK 跳转执行"这一个行为。
+
