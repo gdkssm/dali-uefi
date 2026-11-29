@@ -3,6 +3,7 @@
     .section .text.head, "ax"
     .global _start
     .balign 8
+_start:
     b       _start_entry        /* code0 */
     .word   0                   /* code1 */
     .quad   0                   /* text_offset：P0 实测 LK 跳到 base+0x40 */
@@ -21,7 +22,7 @@ _start_entry:
     lsr     x20, x20, #2
 
     /* slide：载荷未必加载到链接地址 0，_start 在链接地址 0x40 */
-    adr     x9, _start
+    adr     x9, _start_entry
     mov     x10, #0x40
     sub     x9, x9, x10
     adrp    x10, __slide
