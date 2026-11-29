@@ -16,7 +16,9 @@
 | fb | `0xFC990000`，56.9 MB（`mblock-15-framebuffer`） | 仅作参考，command mode 下不可直接显示 |
 | AVB | `img_auth_required=0`（orange） | 改 boot 分区只报 hash 错、不拦启动 |
 
-> 打包流程（已验证）：`Image` → `gzip -9` → `python mkboot.py newsys_boot.img Image.gz out.img` → `fastboot flash boot_a out.img`。
+> 打包流程（已验证）：`Image` → `gzip -9` → `python mkboot2.py newsys_boot.img Image.gz out.img` → `fastboot flash boot_b out.img`。
+>
+> ⚠️ **目标槽只能是 `boot_b`**。`boot_a` 承载当前 Android 系统，**禁止任何实验写入**（硬约束，2026-11-29）。本文档早期版本中的 `flash boot_a` 已全部改正。
 
 ---
 
@@ -81,12 +83,13 @@ UART 基本堵死：cmdline 有 `mtk_printk_ctrl.disable_uart=1`，且无外露�
 
 | 方案 | 原理 | 工作量 | 可行性 |
 |---|---|---|---|
-| **pstore / ramoops** | 直接往 `ramoops.mem_address=0xaec00000, mem_size=0x410000` 写一条 pstore 记录；重启后 Android 侧 `/sys/fs/pstore` 可读 | 中（需实现 `persistent_ram` 头部 + 记录格式 + CRC） | **高**，纯内存写，不需要任何外设驱动 |
+| **pstore / ramoops** | ~~直接往 `ramoops.mem_address=0xaec00000` 写记录~~ | — | **❌ 已实测不可用**（findings §3.6：正常启动 `/sys/fs/pstore` 恒空，v7/v9 两种格式写入均无输出） |
+| **计时通道** | 按驻留时间编码信息（每轮喂狗 ~6 s），看复位周期反推 | 低 | **✅ 已验证**（v9/v10 成功测出喂狗与 EL） |
 | dbg-error-flag | DT 有 `dbg-error-flag`，内核按 `wdt-status-offset(0x88)` 读某块 RAM，可能可被 `/sys` 读出 | 低～中（需先定位这块 RAM 的物理地址） | 待查，若成立成本最低 |
 | USB 串口 | UEFI 的 UsbSerialDxe + MT6991 USB 控制器驱动 | 大（2–3 周） | 中 |
 | 面板 | 见 §4 | 大 | 低 |
 
-**建议**：Phase 0 先做 pstore，因为它不需要任何驱动，且是唯一能“跨重启留下证据”的通道。
+**建议**：Phase 0 用**计时通道**（已验证），pstore 路线作废。跨重启的持久证据后续只能靠 USB 串口或显示。
 
 ---
 
@@ -97,7 +100,7 @@ UART 基本堵死：cmdline 有 `mtk_printk_ctrl.disable_uart=1`，且无外露�
 | **A. 移植 LK 显示栈** | 把 DSI command-mode + DSC 编码 + OVL 配置搬进 UEFI，GOP 每次刷新后主动推帧 | 3–6 周 | 中 | 唯一能“真正看到 UEFI 界面”的路 |
 | B. 复用 LK 最后一帧 | LK 画完 logo 后不刷新，UEFI 只改内存 | 1 天 | — | 无法刷新，GOP 无意义，只能当静态背景 |
 | **C. Type-C DP alt mode** | 走 USB-C 外接显示器 | 4–8 周 | 低（MT6991 是否支持 DP alt mode 未知） | 需要 USB3+PD+DP 三套驱动 |
-| **D. headless** | 不做本地显示，靠 pstore 日志 + 从 UFS 启动 Linux | 1 周 | **高** | 最快拿到“UEFI 确实在跑”的实证 |
+| **D. headless** | 不做本地显示，靠计时通道 + 从 UFS 启动 Linux | 1 周 | **高** | 最快拿到“UEFI 确实在跑”的实证 |
 | E. lk2nd 式二级 loader | 在 UEFI 之前由二级 loader 复用 LK 显示栈画一屏 | 1–2 周 | 中 | 只能显示静态信息 |
 
 **建议路线**：D 先跑通（拿到 UEFI Shell 能启动、能读内存的实证），A 作为并行攻坚项；C 在确认硬件支持前不投入。
@@ -108,13 +111,14 @@ UART 基本堵死：cmdline 有 `mtk_printk_ctrl.disable_uart=1`，且无外露�
 
 ### Phase 0（1 周）BootShim 骨架
 - 入口：保存 x0、读 CurrentEL、建栈、喂狗
-- pstore 通道：写一条 banner 记录（EL / DTB magic / WDT 状态）
-- 验证：`fastboot flash boot_a` → 重启 → Android 侧 `/sys/fs/pstore` 读出内容
-- **验收**：能稳定读到 `EL=x DTB=ok`，且设备不再 30 s 复位
+- **输出通道：pstore 已实测不可用（见 findings §3.6），改用计时通道（v9/v10 已验证）或后续 USB/显示方案**
+- 验证：`fastboot flash boot_b` → 重启 → 观察复位周期（计时通道）
+- 前置：B 槽若已被标 `unbootable`，必须先清除（见 §7），否则 LK 根本不尝试该槽
+- **验收**：设备不再 31 s 复位，且计时通道读回 `EL=1`；DTB magic 校验通过（x0 有效性可由跳转成败间接确认）
 
 ### Phase 1（1–2 周）最小 edk2
 - 以 `edk2-mtk` 的 BootShim + `MdePkg` 最小集为基座，适配 MT6991 入口与 DTB 传递
-- DebugLib 重定向到 pstore（无显示也能看日志）
+- DebugLib 重定向到计时通道 / USB 串口（pstore 不可用，不再作为选项）
 - **验收**：UEFI Shell 能启动，`memmap` / `dmem` 可用
 
 ### Phase 2（并行）显示
@@ -127,13 +131,13 @@ UART 基本堵死：cmdline 有 `mtk_printk_ctrl.disable_uart=1`，且无外露�
 
 ---
 
-## 6. 待实机确认的三件事（每件一次探针即可）
+## 6. 待实机确认的三件事（已确认两条）
 
-1. **喂狗是否有效**：写 `0x1971 → 0x1C010008`，死循环；设备活过 2 分钟即成立。
-2. **跳转时的 CurrentEL**：喂狗有效后用计时通道或 pstore 输出。
-3. **x0 是否有效 DTB**：读 x0 处 4 字节是否为 `0xD00DFEED`，结果写 pstore。
+1. ✅ **喂狗有效**（已验证）：`0x1971 → 0x1C010008`，v9 实测周期从 31 s 拉到 ~3.5 分钟。
+2. ✅ **CurrentEL = EL1**（已验证）：v10 计时通道实测 25 s 档命中。
+3. ⬜ **x0 是否有效 DTB**：唯一未确认项。BootShim 里做 magic 校验 + 固定地址兜底，无需额外探针。
 
-这三条一旦确认，Phase 0 就可以直接开工写代码，不再需要反复试错刷机。
+⇒ Phase 0 三条约束已锁定，可直接开工。
 
 ---
 
