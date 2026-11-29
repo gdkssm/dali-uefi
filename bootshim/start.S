@@ -1,56 +1,52 @@
-/* dali / MT6991 BootShim —— Phase 0
- * LK 把 boot_b 内容当 Linux Image 解压并跳转到这里（EL1，x0 = DTB 物理地址）。
- * 本阶段只验证：载荷被执行 + 喂狗有效 + EL + DTB magic。
- */
-
+/* BootShim 入口：arm64 Image 头 + EL1 引导
+ * 由 LK 以 gzip 载荷解压后跳转到本镜像起始 + 0x40 */
     .section .text.head, "ax"
     .global _start
-
-    /* ---- arm64 Image header (64 B) ---- */
-    b       _start              /* code0 */
+    .balign 8
+    b       _start_entry        /* code0 */
     .word   0                   /* code1 */
-    .quad   0                   /* text_offset */
-    .quad   0x100000            /* image_size (LK 报 kernel_sz=1 MiB) */
-    .quad   0xa                 /* flags: LE, 4K, phys-place=2 */
-    .quad   0
-    .quad   0
-    .quad   0
-    .ascii  "ARM\x64"           /* +0x38 magic */
-    .word   0                   /* +0x3c PE header offset */
+    .quad   0                   /* text_offset：P0 实测 LK 跳到 base+0x40 */
+    .quad   __payload_size      /* image_size：整个载荷大小 */
+    .quad   0x0A                /* flags: LE, 4K pages, phys place 2 */
+    .quad   0                   /* res2 */
+    .quad   0                   /* res3 */
+    .quad   0                   /* res4 */
+    .ascii  "ARM\x64"           /* magic @ 0x38 */
+    .word   0                   /* res5 (PE offset) */
 
-_start:
-    /* 保存原始参数 */
-    mov     x19, x0             /* x19 = DTB */
+_start_entry:
+    /* x0 = DTB 物理地址 */
+    mov     x19, x0
     mrs     x20, CurrentEL
-    lsr     x20, x20, #2        /* 1/2/3 */
+    lsr     x20, x20, #2
 
-    /* 立刻喂狗：0x1C010008 <- 0x1971 */
-    mov     w2, #0x1971
-    mov     x3, #0x1C010000
-    str     w2, [x3, #8]
+    /* slide：载荷未必加载到链接地址 0，_start 在链接地址 0x40 */
+    adr     x9, _start
+    mov     x10, #0x40
+    sub     x9, x9, x10
+    adrp    x10, __slide
+    add     x10, x10, :lo12:__slide
+    str     x9, [x10]
 
-    /* 建栈 */
     adrp    x1, __stack_top
     add     x1, x1, :lo12:__stack_top
     mov     sp, x1
 
-    /* DTB magic 校验 -> x2 = 1/0 */
-    mov     x2, #0
-    cbz     x19, 1f
-    ldr     w4, [x19]
-    movz    w5, #0xFEED
-    movk    w5, #0xD00D, lsl #16
-    cmp     w4, w5
-    b.ne    1f
-    mov     x2, #1
-1:
-    mov     x0, x19             /* arg1 = dtb */
-    mov     x1, x20             /* arg2 = el */
-    mov     x2, x2              /* arg3 = dtb_ok */
+    /* 立即喂狗（否则 31 s 后被 WDT 复位） */
+    mov     w2, #0x1971
+    mov     x3, #0x1C010000
+    str     w2, [x3, #8]
+    mov     w2, #0x8000
+    str     w2, [x3, #0]
+
+    /* shim_main(x0=dtb, x1=el) */
+    mov     x0, x19
+    mov     x1, x20
     bl      shim_main
 
-    /* 不应返回；兜底 PSCI SYSTEM_RESET */
-2:  mov     w0, #0x80000000
+    /* 返回：PSCI SYSTEM_RESET（0x84000009） */
+    mov     w0, #0x0009
     movk    w0, #0x8400, lsl #16
     hvc     #0
-    b       2b
+1:  wfi
+    b       1b

@@ -1,42 +1,38 @@
-# dali BootShim Phase 0 —— aarch64 裸机载荷
-# 产出 Image（带 arm64 头）、Image.gz（LK 唯一认可的格式）
-CROSS  ?= aarch64-linux-gnu-
-CLANG  ?= 0
+CROSS ?= aarch64-linux-gnu-
+CC    := $(CROSS)gcc
+LD    := $(CROSS)ld
+OC    := $(CROSS)objcopy
 
-ifeq ($(CLANG),1)
-CC      := clang --target=aarch64-linux-gnu
-LD      := ld.lld
-CFLAGS  := -O2 -ffreestanding -fno-stack-protector -fno-pic -mgeneral-regs-only -Wall
-LDFLAGS := -T link.ld -nostdlib --no-dynamic-linker -static
-OBJCOPY := $(CROSS)objcopy
-else
-CC      := $(CROSS)gcc
-LD      := $(CROSS)ld
-CFLAGS  := -O2 -ffreestanding -fno-stack-protector -fno-pic -fno-builtin -mgeneral-regs-only -Wall
-LDFLAGS := -T link.ld -nostdlib -static
-OBJCOPY := $(CROSS)objcopy
-endif
+CFLAGS := -O2 -ffreestanding -fno-stack-protector -fno-pic -mgeneral-regs-only \
+          -march=armv8-a -Wall -Wextra -nostdlib -fno-builtin
+LDFLAGS := -T link.ld -nostdlib -static --no-dynamic-linker
 
-all: Image.gz
+KERNEL ?= payload/kernel_Image
+INITRD ?= payload/initrd.cpio.gz
+OBJS := start.o shim.o fdt.o kernel.o initrd.o
 
-start.o: start.S
+all: Image
+
+kernel.o: $(KERNEL)
+	cp -f $< kernel.bin
+	$(OC) -I binary -O elf64-littleaarch64 -B aarch64 \
+	      --rename-section .data=.kernel,alloc,load,readonly,code kernel.bin $@
+
+initrd.o: $(INITRD)
+	cp -f $< initrd.bin
+	$(OC) -I binary -O elf64-littleaarch64 -B aarch64 \
+	      --rename-section .data=.initrd,alloc,load,readonly,code initrd.bin $@
+
+%.o: %.c fdt.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
-shim.o: shim.c
+%.o: %.S
 	$(CC) $(CFLAGS) -c $< -o $@
 
-shim.elf: start.o shim.o link.ld
-	$(LD) $(LDFLAGS) -o $@ start.o shim.o
-
-Image: shim.elf
-	$(OBJCOPY) -O binary $< $@
-	@python3 check_hdr.py $@
-
-Image.gz: Image
-	gzip -9 -n -c $< > $@
-	@ls -l Image Image.gz
+Image: $(OBJS) link.ld
+	$(LD) $(LDFLAGS) -o shim.elf $(OBJS)
+	$(OC) -O binary shim.elf $@
+	python3 check_hdr.py $@
 
 clean:
-	rm -f *.o shim.elf Image Image.gz
-
-.PHONY: all clean
+	rm -f *.o shim.elf Image
