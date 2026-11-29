@@ -29,7 +29,10 @@ def entry(name, mode, data, ino):
     hdr += b'%08X' % 0
     hdr += b'%08X' % len(name_b)
     hdr += b'%08X' % 0
-    return hdr + _pad4(name_b) + _pad4(data)
+    # newc: (110 + namesize) 必须是 4 的倍数；数据区按 4 对齐
+    name_pad = b'\x00' * ((4 - (110 + len(name_b)) % 4) % 4)
+    data_pad = b'\x00' * ((4 - len(data) % 4) % 4)
+    return hdr + name_b + name_pad + data + data_pad
 
 
 def build(src, out):
