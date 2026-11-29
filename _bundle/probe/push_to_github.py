@@ -74,8 +74,15 @@ def ensure_repo(repo):
     return True
 
 
+ROOT_FILES = ['README.md']
+
+
 def collect():
     out = []
+    for f in ROOT_FILES:
+        full = os.path.join(WORK, f)
+        if os.path.isfile(full) and os.path.getsize(full) <= MAX_SIZE:
+            out.append((f, full))
     for d in INCLUDE_DIRS:
         root = os.path.join(WORK, d.replace('/', os.sep))
         if not os.path.isdir(root):
