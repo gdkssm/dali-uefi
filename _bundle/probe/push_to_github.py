@@ -24,7 +24,7 @@ INCLUDE_DIRS = [
     '_bundle/logs',
     '_bundle/linux',
 ]
-INCLUDE_EXT = {'.py', '.sh', '.md', '.txt', '.json', '.gz', '.cfg', '.conf'}
+INCLUDE_EXT = {'.py', '.sh', '.md', '.txt', '.json', '.gz', '.cfg', '.conf', '.c', '.h'}
 EXCLUDE_NAMES = {
     'cert.pem', 'key.pem',
 }
