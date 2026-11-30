@@ -1,0 +1,565 @@
+name: build-kernel-b (B 槽自编内核)
+run-name: build-kernel-b${{ inputs.initramfs == 'on' && ' [initramfs]' || '' }} ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      initramfs:
+        description: '内建最小 initramfs (B 槽裸跑 Linux)'
+        type: choice
+        options: ['off', 'on']
+        default: 'off'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+
+    steps:
+      # ── 0. 取本仓库 (需要 .github/scripts/fix_vermagic.py) ──
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ── 1. 释放磁盘 ──
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /opt/hostedtoolcache /usr/local/share/boost \
+                      /usr/share/swift /usr/local/.ghcup /opt/az /usr/lib/jvm
+          sudo apt-get clean
+          df -h /
+
+      # ── 2. 依赖 ──
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y repo git curl python3 make clang lld flex \
+            bison bc rsync openssl zip unzip cpio pahole \
+            libssl-dev libelf-dev libncurses-dev
+
+      # ── 3. AOSP 构建环境 (提供 build/ 和 prebuilts/) ──
+      - name: Sync AOSP build env
+        run: |
+          mkdir -p $HOME/k && cd $HOME/k
+          repo init -u https://android.googlesource.com/kernel/manifest \
+                    -b common-android15-6.6 --depth=1
+          # AOSP 源站常抽风返回 503, 最多重试 6 次 (增量 fetch, 越往后越快)
+          ok=0
+          for i in 1 2 3 4 5 6; do
+            if repo sync -c -j4 --no-tags --optimized-fetch --prune; then ok=1; break; fi
+            echo "::warning::repo sync 第 $i 次失败, 90s 后重试"
+            sleep 90
+          done
+          [ "$ok" = "1" ] || { echo "::error::repo sync 连续 6 次失败, 放弃"; exit 1; }
+
+      # ── 4. 内核源码：用 ACK 的 6.6.118 标签 (对齐设备) ──
+      #    小米 OSS 分支 bsp-dali-v-oss 是 6.6.56 且 Kconfig.ext 为空占位,
+      #    本质就是干净的 ACK 树, 换掉不丢东西, 还对齐了版本。
+      - name: Get kernel source (ACK 6.6.118)
+        run: |
+          cd $HOME/k
+          rm -rf common
+          TAG=android15-6.6.118_r00
+          git clone --depth=1 -b "$TAG" \
+            https://android.googlesource.com/kernel/common common || {
+            echo "::warning::googlesource 失败, 改用清华镜像"
+            git clone --depth=1 -b "$TAG" \
+              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common common
+          }
+          echo "--- 源码版本 ---"
+          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL|EXTRAVERSION)' common/Makefile
+          test "$(grep -m1 '^SUBLEVEL' common/Makefile | awk '{print $3}')" = "118" \
+            || { echo "::error::版本不是 6.6.118"; exit 1; }
+
+      # ── 5. DroidSpaces 所需配置 ──
+      - name: Apply DroidSpaces patches and configs
+        run: |
+          cd $HOME/k
+          # ── 1) DroidSpaces 官方内核补丁 (关键! 修复 sysvipc kABI) ──
+          git clone --depth=1 https://github.com/ravindu644/Droidspaces-OSS.git
+          cd common
+          P=../Droidspaces-OSS/Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch
+          #  官方文档: "These are not optional. Without the patch ... enabling the
+          #  IPC options bootloops the device." 以前是 `|| echo warning; 继续`,
+          #  一旦静默失败 -> ABI 移位 -> vendor 模块全拒载 -> 变砖。改为硬失败。
+          [ -f "$P" ] || { echo "::error::找不到官方 patch: $(pwd)/$P"; exit 1; }
+          if patch -p1 --dry-run -i "$P" >/dev/null 2>&1; then
+            patch -p1 -i "$P"
+          elif patch -p1 -R --dry-run -i "$P" >/dev/null 2>&1; then
+            echo "kABI patch 已存在于树中, 跳过"
+          else
+            echo "::error::kABI patch 无法应用 (树版本不匹配), 继续会变砖"
+            patch -p1 --dry-run -i "$P" 2>&1 | head -20
+            exit 1
+          fi
+          grep -q 'ANDROID_KABI_USE(6, struct sysv_sem sysvsem)' include/linux/sched.h \
+            || { echo "::error::sched.h 未见 SYSVIPC kABI padding 改动"; exit 1; }
+          echo "✅ sysvipc kABI patch 已生效"
+
+          # ── 2) 直接改 gki_defconfig (配合下面禁用 check_defconfig) ──
+          # 关键: GKI 开着 CONFIG_TRIM_UNUSED_KSYMS, 未在 whitelist 里的导出会被剪掉
+          # (现象: 符号确实定义了, 但模块 insmod 报 Unknown symbol)。
+          WL=$(grep -oP '(?<=CONFIG_UNUSED_KSYMS_WHITELIST=")[^"]+' arch/arm64/configs/gki_defconfig || true)
+          [ -n "$WL" ] || WL=android/abi_symbollist.raw
+          echo "whitelist: $WL ($(wc -l < "$WL" 2>/dev/null || echo 0) 行)"
+          for s in mtk_drm_gateic_set_backlight LZ4_compress_default \
+                   __tracepoint_android_vh_put_super __tracepoint_android_vh_remove_mapping \
+                   __tracepoint_android_vh_remove_mapping_failed \
+                   __tracepoint_android_vh_filemap_get_folio_end \
+                   __tracepoint_android_vh_page_cache_ra_order_bypass; do
+            grep -qx "$s" "$WL" || echo "$s" >> "$WL"
+          done
+          tail -8 "$WL"
+          DEFCONFIG=arch/arm64/configs/gki_defconfig
+          for kv in CONFIG_PID_NS=y CONFIG_SYSVIPC=y CONFIG_POSIX_MQUEUE=y \
+                    CONFIG_IPC_NS=y CONFIG_DEVTMPFS=y CONFIG_DEVTMPFS_MOUNT=y \
+                    CONFIG_BINFMT_MISC=y CONFIG_BINFMT_SCRIPT=y CONFIG_BINFMT_ELF=y \
+                    CONFIG_USER_NS=y CONFIG_LZ4_COMPRESS=y \
+                    CONFIG_LZ4_DECOMPRESS=y; do
+            k="${kv%%=*}"; v="${kv#*=}"
+            if   grep -q "^$k=" "$DEFCONFIG";            then sed -i "s|^$k=.*|$k=$v|g" "$DEFCONFIG"
+            elif grep -q "^# $k is not set" "$DEFCONFIG"; then sed -i "s|^# $k is not set|$k=$v|g" "$DEFCONFIG"
+            else echo "$k=$v" >> "$DEFCONFIG"; fi
+          done
+
+          # ── 2.0-b) 可选: 内建 initramfs (B 槽 Linux 裸跑用) ──
+          if [ "${{ inputs.initramfs }}" = "on" ]; then
+            sudo apt-get install -y -qq gcc-aarch64-linux-gnu >/dev/null
+            # 打补丁: 忽略 LK 传入的外部 initrd (Android ramdisk)，否则内建 initramfs 被覆盖
+            python3 "$GITHUB_WORKSPACE/kernel/ignore_ext_initrd.py" "$HOME/k/common"
+            aarch64-linux-gnu-gcc -static -O2 -o "$GITHUB_WORKSPACE/kernel/initramfs/init" \
+              "$GITHUB_WORKSPACE/kernel/initramfs/init.c"
+            chmod +x "$GITHUB_WORKSPACE/kernel/initramfs/init"
+            echo "CONFIG_INITRAMFS_SOURCE=\"$GITHUB_WORKSPACE/kernel/initramfs\"" >> "$DEFCONFIG"
+            grep -q '^CONFIG_INITRAMFS_COMPRESSION_GZIP=' "$DEFCONFIG" \
+              || echo 'CONFIG_INITRAMFS_COMPRESSION_GZIP=y' >> "$DEFCONFIG"
+            echo "已启用内建 initramfs"
+          fi
+
+          # ── 2.1) 🔴 关闭 Android GKI 符号保护 (WiFi / 小米互传失效的根因) ──
+          #
+          #  现象: 内核能正常启动, 但 WiFi 全废 -> 小米互传等下游全部打不开。
+          #        dmesg: [MTK-WIFI] WIFI_write[E]: Wi-Fi driver is not ready
+          #        insmod rfkill.ko -> "Permission denied"
+          #        随后 cfg80211/mac80211/wlan_drv_gen4m.ko 因缺符号整条链断裂。
+          #
+          #  根因: CONFIG_MODULE_SIG_PROTECT=y —— Android GKI 模块符号保护。
+          #        我们内核用构建时临时生成的密钥 (certs/signing_key.pem),
+          #        验不过 AOSP/厂商模块自带的签名 -> mod->sig_ok = false
+          #        -> 内核把它当"未签名 vendor 模块"
+          #        -> rfkill.ko 要导出受保护符号 rfkill_alloc 时被直接拒:
+          #             kernel/module/main.c:1368
+          #               if (!mod->sig_ok && gki_is_module_protected_export(...))
+          #                       return -EACCES;
+          #        (kernel/module/Kconfig 原文: "Loading will fail and return
+          #         -EACCES (Permission denied) if symbol access conditions
+          #         are not met." —— 与设备报错一字不差)
+          #
+          #  修法: 关掉开关。kernel/module/internal.h:408-420 的 #else 分支
+          #        会提供桩函数: unprotected_symbol -> true,
+          #                      protected_export   -> false,
+          #        于是未签名模块可自由引用/导出符号 —— 等价于 stock 内核
+          #        那种"所有模块签名都验过"的状态, 且不会链接失败。
+          #
+          #  代价: 失去 GKI 对 vendor 模块的符号保护 (自用内核, 可接受)。
+          k=CONFIG_MODULE_SIG_PROTECT
+          if   grep -q "^$k=" "$DEFCONFIG";            then sed -i "s|^$k=.*|# $k is not set|g" "$DEFCONFIG"
+          elif grep -q "^# $k is not set" "$DEFCONFIG"; then :
+          else echo "# $k is not set" >> "$DEFCONFIG"; fi
+          echo "--- 符号保护开关 (必须 not set) ---"
+          grep -n 'MODULE_SIG_PROTECT' "$DEFCONFIG" || { echo "::error::MODULE_SIG_PROTECT 行不存在, 写入失败"; exit 1; }
+          if grep -q '^CONFIG_MODULE_SIG_PROTECT=' "$DEFCONFIG"; then
+            echo "::error::CONFIG_MODULE_SIG_PROTECT 仍是 =y, 修改没生效!"; exit 1
+          fi
+
+          # ── 2.2) 🔴 内核 vermagic 对齐设备 stock ──
+          #
+          #  设备当前内核: 6.6.118-android15-8-gf72a02f47f4b-abogki551678766-4k
+          #  本树默认产物: 6.6.118-android15-8-maybe-dirty-4k
+          #    - "maybe-dirty" 来自 Kleaf 的 scmversion (树被 patch 过)
+          #    - "-4k" 来自 defconfig 的 CONFIG_LOCALVERSION
+          #  vermagic 不一致 -> init_boot 里现成的 kernelsu.ko 会 insmod 失败
+          #  (-ENOEXEC "version magic ... should be ...") -> root 丢失。
+          #
+          #  只做一件最小改动: 把 stock 的完整后缀写进 LOCALVERSION。
+          #  树上的 "maybe-dirty" 交给打包时的 fix_vermagic.py 等长抹除
+          #  (Kleaf 的 stamp 强行注入, CONFIG/环境变量都管不到)。
+          #  ⚠ 不动 CONFIG_LOCALVERSION_AUTO, 不写 .scmversion —— 保持原配置。
+          STOCK_VERMAGIC="6.6.118-android15-8-gf72a02f47f4b-abogki551678766-4k"
+          STOCK_SUFFIX="-gf72a02f47f4b-abogki551678766-4k"
+          if grep -q '^CONFIG_LOCALVERSION=' "$DEFCONFIG"; then
+            sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"$STOCK_SUFFIX\"|" "$DEFCONFIG"
+          else
+            echo "CONFIG_LOCALVERSION=\"$STOCK_SUFFIX\"" >> "$DEFCONFIG"
+          fi
+          echo "--- vermagic 目标: $STOCK_VERMAGIC ---"
+          grep -nE '^CONFIG_LOCALVERSION' "$DEFCONFIG"
+
+          echo "--- 配置确认 ---"
+          grep -nE 'PID_NS|IPC_NS|USER_NS|SYSVIPC|POSIX_MQUEUE|DEVTMPFS|BINFMT' "$DEFCONFIG"
+
+          # ── 3) 关掉 defconfig 一致性校验 (正主在这, 不在 BUILD.bazel!) ──
+          #
+          #  common/build.config.gki 只有两行, 第二行就是元凶:
+          #      DEFCONFIG=gki_defconfig
+          #      POST_DEFCONFIG_CMDS="check_defconfig"
+          #
+          #  Kleaf 的 kernel_env 会 source build.config.gki.aarch64
+          #  -> 它再 `. build.config.gki`, 于是 POST_DEFCONFIG_CMDS 被带进环境;
+          #  kernel_config 在 `make gki_defconfig` 之后会 `eval ${POST_DEFCONFIG_CMDS}`
+          #  (kleaf/impl/kernel_config.bzl), 也就是跑 check_defconfig。
+          #  那个函数会 `make savedefconfig` 再和 defconfig 逐行对比 ——
+          #  我们手工追加/改写的行位置必然和 savedefconfig 规范化后的不一样 -> 报错。
+          #  置空即可。
+          #
+          #  ⚠ 顺带说明: 那行流传很广的
+          #      sed -i '/name = "kernel_aarch64",/a\ check_defconfig = "disabled",' BUILD.bazel
+          #    在 stock ACK 树上永远是空操作 —— BUILD.bazel 里 kernel_aarch64 只是
+          #    define_common_kernels(target_configs = { "kernel_aarch64": {...} }) 的字典键,
+          #    根本没有 `name = "kernel_aarch64",` 这一行 (grep 无输出即证实)。
+          test -f build.config.gki || { echo "::error::找不到 build.config.gki"; exit 1; }
+          echo "--- 修改前 build.config.gki ---"
+          cat build.config.gki
+          grep -q 'check_defconfig' build.config.gki \
+            || echo "::warning::这棵树的 build.config.gki 里没有 check_defconfig —— 结构可能有变, 请核对失败日志来源"
+          for f in build.config.gki build.config.gki.aarch64; do
+            [ -f "$f" ] || continue
+            sed -i 's/^[[:space:]]*POST_DEFCONFIG_CMDS=.*/POST_DEFCONFIG_CMDS=""/' "$f"
+          done
+          echo "--- 残留检查: 不应再有 check_defconfig ---"
+          if grep -rn 'check_defconfig' build.config.gki build.config.gki.aarch64 2>/dev/null; then
+            echo "::error::check_defconfig 仍存在, 一致性校验没关掉 (不要静默放过!)"
+            exit 1
+          fi
+          echo "--- build.config.gki 现状 ---"
+          cat build.config.gki
+
+      # ── 5.5 注入 MTK 兼容符号 (卡 logo 根因修复) ──
+      #
+      #  vendor_boot ramdisk 里 276 个 .ko 共需 2076 个内核导出符号, ACK 缺 7 个:
+      #    mtk_drm_gateic_set_backlight   -> leds-mtk-disp.ko 依赖 (MTK 显示驱动内建导出)
+      #    __tracepoint_android_vh_put_super / _remove_mapping / _remove_mapping_failed
+      #    / _filemap_get_folio_end / _page_cache_ra_order_bypass  (MTK 新增 vendor hook)
+      #    (up 疑为扫描误差, 不处理)
+      #  缺符号 -> 模块静默加载失败 -> 显示/背光起不来 -> 卡 logo。
+      #  这里: 5 个 hook 用无实际回调的声明补上 (MTK 私有树里定义, 语义等价空实现);
+      #       gateic 先给桩返回 0, 只验证加载链路是否打通。
+      #  done 后必须关 CONFIG_TRIM_UNUSED_KSYMS, 否则这些"树内没人用"的导出会被剪掉。
+      - name: Inject MTK compat symbols (gateic + vendor hooks)
+        run: |
+          cd $HOME/k/common
+          S=$GITHUB_WORKSPACE/.github/scripts/mtk_compat
+          [ -f "$S/mtk_compat.h" ] || { echo "::error::找不到 $S/mtk_compat.h"; exit 1; }
+          mkdir -p include/trace/hooks
+          cp "$S/mtk_compat.h" include/trace/hooks/mtk_compat.h
+          cp "$S/mtk_compat.c" drivers/android/mtk_compat.c
+          python3 - <<'PY2'
+          p = 'drivers/android/vendor_hooks.c'
+          s = open(p).read()
+          if 'mtk_compat.h' not in s:
+              i = s.rfind('#include <trace/hooks/')
+              j = s.index('\n', i)
+              s = s[:j+1] + '#include <trace/hooks/mtk_compat.h>\n' + s[j+1:]
+              open(p, 'w').write(s)
+          print(''.join(l for l in open(p) if 'mtk_compat' in l))
+          PY2
+          python3 - <<'PY3'
+          p = 'drivers/android/vendor_hooks.c'
+          s = open(p).read()
+          names = ['android_vh_put_super', 'android_vh_remove_mapping',
+                   'android_vh_remove_mapping_failed', 'android_vh_filemap_get_folio_end',
+                   'android_vh_page_cache_ra_order_bypass']
+          add = ''.join('EXPORT_TRACEPOINT_SYMBOL_GPL(%s);\n' % n for n in names
+                        if 'EXPORT_TRACEPOINT_SYMBOL_GPL(%s)' % n not in s)
+          if add:
+              if not s.endswith('\n'):
+                  s += '\n'
+              open(p, 'w').write(s + add)
+          print(''.join(l for l in open(p) if 'put_super' in l))
+          PY3
+          grep -q 'mtk_compat.o' drivers/android/Makefile \
+            || echo 'obj-y += mtk_compat.o' >> drivers/android/Makefile
+          DEFCONFIG=arch/arm64/configs/gki_defconfig
+          sed -i 's|^CONFIG_TRIM_UNUSED_KSYMS=.*|# CONFIG_TRIM_UNUSED_KSYMS is not set|' "$DEFCONFIG"
+          grep -q 'TRIM_UNUSED_KSYMS' "$DEFCONFIG" \
+            || echo '# CONFIG_TRIM_UNUSED_KSYMS is not set' >> "$DEFCONFIG"
+          echo "--- 注入确认 ---"
+          grep -n 'TRIM_UNUSED_KSYMS' "$DEFCONFIG"
+          grep -n 'mtk_compat' drivers/android/Makefile drivers/android/vendor_hooks.c
+          wc -l include/trace/hooks/mtk_compat.h drivers/android/mtk_compat.c
+
+      # ── 6. 编译 ──
+      - name: Build kernel
+        run: |
+          cd $HOME/k
+          # 与设备 stock 对齐: CONFIG_LTO_NONE=y (实测 /proc/config.gz)
+          # 顺带规避 ubuntu runner 16G 内存下 LTO=thin 链接 vmlinux 的 OOM 风险
+          # --notrim: 关掉 CONFIG_TRIM_UNUSED_KSYMS。
+          #   之前的做法是往 android/abi_symbollist.raw 追加, 但那文件由 Kleaf
+          #   每次重新生成 (日志里 "Creating abi_symbollist.raw ... 0 行"), 追加无效。
+          OPT="--lto=none --notrim"
+          # 注意: 日期控件(KBUILD_BUILD_TIMESTAMP / SOURCE_DATE_EPOCH)在 Kleaf 下无效
+          # —— bazel sandbox 只透传声明的环境变量, 且 Kleaf 硬编码 SOURCE_DATE_EPOCH=0。
+          # 编译日期在打包阶段直接在产物里等长改写 (见 fix_vermagic.py)。
+          echo "build opts: $OPT"
+          tools/bazel build --config=fast $OPT //common:kernel_aarch64/Image
+          tools/bazel build --config=fast $OPT //common:kernel_aarch64
+
+      # ── 6.2 校验: 兼容符号是否真编进内核并导出 ──
+      #   以 x86 主机上的 vmlinux ELF 为准 (System.map 在 Kleaf 下可能不含
+      #   __kstrtab_ 这类局部符号, 之前的 grep 全是假阴性)。
+      - name: Verify MTK compat symbols exported
+        run: |
+          cd $HOME/k
+          V=bazel-bin/common/kernel_aarch64/vmlinux
+          [ -f "$V" ] || { echo "::error::找不到 $V"; exit 1; }
+          echo "vmlinux: $(ls -lh $V | awk '{print $5}')"
+          nm "$V" 2>/dev/null | grep -c '__ksymtab_' || true
+          miss=0
+          for s in mtk_drm_gateic_set_backlight LZ4_compress_default \
+                   __tracepoint_android_vh_put_super __tracepoint_android_vh_remove_mapping \
+                   __tracepoint_android_vh_remove_mapping_failed \
+                   __tracepoint_android_vh_filemap_get_folio_end \
+                   __tracepoint_android_vh_page_cache_ra_order_bypass; do
+            if nm "$V" 2>/dev/null | grep -qwE "(__ksymtab_|__kstrtab_)$s"; then
+              echo "OK   $s"
+            else
+              echo "MISS $s"; miss=1
+            fi
+          done
+          echo "--- baked .config ---"
+          C=bazel-bin/common/kernel_aarch64/.config
+          [ -f "$C" ] && grep -E 'TRIM_UNUSED_KSYMS' "$C" || echo "(.config 未找到)"
+          [ $miss -eq 0 ] || { echo "::error::兼容符号没导出"; exit 1; }
+
+      # ── 6.5 校验: DroidSpaces 必需配置是否真的进了编译出的 .config ──
+      #   (光看 gki_defconfig 没意义, 以 baked 出来的 .config 为准)
+      - name: Verify DroidSpaces configs
+        run: |
+          cd $HOME/k
+          # ⚠ bazel-out / bazel-bin 在工作区里是符号链接, 而 find 默认(-P)不跟随
+          #   命令行参数上的符号链接 -> `find bazel-out` 只会看到链接本身, 递归不进去,
+          #   结果恒为空。必须 readlink -f 解析真实路径, 并用 find -L。
+          #   兜底: Kleaf 有时不建便利链接, 真实输出在 ~/.cache/bazel 的输出基里。
+          CFG=""
+          for root in "$(readlink -f bazel-out 2>/dev/null)" \
+                      "$(readlink -f bazel-bin 2>/dev/null)" \
+                      "$HOME/.cache/bazel" ; do
+            [ -n "$root" ] && [ -d "$root" ] || continue
+            echo "searching in: $root"
+            CFG=$(find -L "$root" -type f -path '*/kernel_aarch64_config/.config' 2>/dev/null | head -1)
+            [ -n "$CFG" ] || CFG=$(find -L "$root" -type f -name '.config' 2>/dev/null | grep -i kernel_aarch64 | head -1)
+            if [ -n "$CFG" ]; then break; fi
+          done
+          echo "built .config = $CFG"
+          if [ -z "$CFG" ]; then
+            echo "::error::找不到编译出的 .config"
+            echo "--- 调试: 工作区顶层 ---"; ls -la "$HOME/k" | head -30
+            echo "--- 调试: 任意 .config (输出基) ---"
+            find -L "$HOME/.cache/bazel" -name '.config' 2>/dev/null | head -20
+            echo "--- 调试: 含 kernel_aarch64 的路径 ---"
+            find -L "$HOME/.cache/bazel" -path '*kernel_aarch64*' -maxdepth 8 2>/dev/null | head -30
+            exit 1
+          fi
+
+          miss=0
+          for k in CONFIG_SYSVIPC CONFIG_POSIX_MQUEUE CONFIG_IPC_NS CONFIG_PID_NS \
+                   CONFIG_USER_NS CONFIG_DEVTMPFS CONFIG_DEVTMPFS_MOUNT \
+                   CONFIG_BINFMT_MISC CONFIG_BINFMT_SCRIPT CONFIG_BINFMT_ELF; do
+            if grep -qE "^${k}=[ym]" "$CFG"; then
+              echo "  OK   ${k}"
+            else
+              echo "  MISS ${k}  (实际: $(grep -E "^(# )?${k}[ =]" "$CFG" | head -1))"
+              miss=1
+            fi
+          done
+
+          # WiFi 根因修复必须生效: 符号保护关掉
+          if grep -qE '^# CONFIG_MODULE_SIG_PROTECT is not set' "$CFG"; then
+            echo "  OK   CONFIG_MODULE_SIG_PROTECT (已关闭 -> WiFi 链可加载)"
+          else
+            echo "  MISS CONFIG_MODULE_SIG_PROTECT 未关闭 (实际: $(grep -E 'MODULE_SIG_PROTECT' "$CFG" | head -1))"
+            miss=1
+          fi
+
+          [ "$miss" = "0" ] || { echo "::error::有 DroidSpaces 必需配置未生效, 见上面 MISS"; exit 1; }
+          echo "✅ DroidSpaces 所需配置全部生效"
+
+          # ── 额外校验: vermagic ──
+          [ "$(grep -E '^CONFIG_LOCALVERSION=' "$CFG")" = "CONFIG_LOCALVERSION=\"-gf72a02f47f4b-abogki551678766-4k\"" ] \
+            || { echo "::error::CONFIG_LOCALVERSION 未对齐 stock"; exit 1; }
+          echo "✅ CONFIG_LOCALVERSION 已对齐 stock 后缀"
+
+      # ── 7. 收集产物 ──
+      #  不再跑 //common:kernel_aarch64_dist: 它的缓存键与 /Image 不同,
+      #  会整编一遍 (~38 min)。产物只需要 Image (+ System.map 供校验),
+      #  直接从 bazel-bin 取, 内容与 dist 的 Image 相同。
+      - name: Collect artifacts
+        run: |
+          cd $HOME/k
+          B=$(readlink -f bazel-bin/common/kernel_aarch64)
+          for f in Image System.map .config; do
+            [ -f "$B/$f" ] && cp "$B/$f" out/ || echo "::warning::缺 $B/$f"
+          done
+          ls -la out/
+
+      - name: Show artifacts
+        run: |
+          ls -la $HOME/k/out/
+          echo "--- 实际 LTO 配置 ---"
+          cd $HOME/k
+          # dist 通常也带 .config; 没有再回 bazel-out 找 (注意跟随符号链接)
+          F=$HOME/k/out/.config
+          [ -f "$F" ] || F=$(find -L "$(readlink -f bazel-out 2>/dev/null || echo bazel-out)" \
+                              -type f -name '.config' -path '*kernel_aarch64*' 2>/dev/null | head -1) || true
+          echo "config: ${F:-未找到}"
+          [ -n "$F" ] && [ -f "$F" ] && grep -E '^CONFIG_LTO' "$F" || true
+
+      # ── 8. 打包 AnyKernel3 ──
+      - name: Package AnyKernel3
+        run: |
+          cd $HOME/k
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 ak3
+          rm -f ak3/Image* ak3/*.zip
+
+          # ── 产物内等长修正 (见 .github/scripts/fix_vermagic.py) ──
+          #  1) vermagic: 抹掉 Kleaf 注入的 "-maybe-dirty-"
+          #     (CONFIG_LOCALVERSION / LOCALVERSION_AUTO / .scmversion 都管不到这段)
+          #  2) UTS_VERSION 编译日期: Kleaf 强制 SOURCE_DATE_EPOCH=0, 且 bazel
+          #     sandbox 不传环境变量 -> 传 KBUILD_BUILD_TIMESTAMP 在 CI 里无效,
+          #     只能在产物里等长改 ctime 串 (28 字符定长)。
+          BUILD_CTIME="$(date -u '+%a %b %e %H:%M:%S UTC %Y')"
+          if [ -f out/Image ]; then
+            FIXSCRIPT="$GITHUB_WORKSPACE/.github/scripts/fix_vermagic.py"
+            [ -f "$FIXSCRIPT" ] || { echo "::error::找不到 $FIXSCRIPT"; ls -la "$GITHUB_WORKSPACE/.github" 2>/dev/null; exit 1; }
+            python3 "$FIXSCRIPT" out/Image "$BUILD_CTIME"
+            command -v lz4 >/dev/null 2>&1 || { apt-get update -qq; apt-get install -y -qq lz4; }
+            lz4 -l -9 -f out/Image out/Image.lz4   # stock 就是 lz4 legacy frame
+            echo "已重新压缩 out/Image.lz4"
+          fi
+
+          cp out/Image.lz4 ak3/
+
+          # ── dali 分区上限校验 (实测本机 dd 结果) ──
+          #   boot_a = 67108864 B (64MiB), header v4, ramdisk_size=0
+          #   MTK bootloader 遇到超长镜像会截断/拒绝 -> 打包前先拦。
+          BOOT_MAX=$((64*1024*1024))
+          ISZ=$(stat -c %s ak3/Image.lz4)
+          echo "Image.lz4 = $ISZ B (上限 $BOOT_MAX B)"
+          [ "$ISZ" -lt "$BOOT_MAX" ] || { echo "::error::Image.lz4 超出 dali boot 分区大小"; exit 1; }
+
+          # ── 产物内核自检: vermagic / 构建日期 (直接查 Image 字符串) ──
+          #   vermagic 必须与 stock 一致, 否则 init_boot 里的 kernelsu.ko
+          #   insmod 会 -ENOEXEC, root 丢失。
+          VERMAGIC="6.6.118-android15-8-gf72a02f47f4b-abogki551678766-4k"
+          # 日期断言: 不能还是 Kleaf 的 1970
+          # 注意: 必须用 if 形式 —— `grep -q X && { ...; exit 1; }` 在 grep 未命中时
+          # 整个 AND-list 返回 1, 是最后一条命令 -> set -e 直接杀掉这个 step。
+          if strings -a out/Image | grep -q 'Thu Jan  1 00:00:00 UTC 1970'; then
+            echo "::error::构建日期仍是 1970, fix_vermagic 未生效"
+            exit 1
+          fi
+          echo "  OK   UTS_VERSION 已改写为当前时间"
+
+          RAW=out/Image
+          [ -f "$RAW" ] || RAW=$(ls out/Image* 2>/dev/null | grep -v lz4 | head -1)
+          if [ -n "$RAW" ] && [ -f "$RAW" ]; then
+            echo "--- Image 自检 ($RAW) ---"
+            if strings -a "$RAW" | grep -q "$VERMAGIC"; then
+              echo "  OK   vermagic = $VERMAGIC"
+            else
+              echo "  实际: $(strings -a "$RAW" | grep -m1 '^6\.6\.118-android15-8')"
+              echo "::error::vermagic 与 stock 不一致 -> init_boot 的 kernelsu.ko 将无法加载"
+              exit 1
+            fi
+            strings -a "$RAW" | grep -m1 '^Linux version' || echo "  (未找到 Linux version 串)"
+          else
+            echo "::warning::没找到未压缩 Image, 跳过 vermagic 自检"
+          fi
+
+          # 注意: AnyKernel3 的 anykernel.sh 本身就是"干活的脚本"——
+          # update-binary 会执行 `ash anykernel.sh`, 而它必须 source
+          # tools/ak3-core.sh 并调用 split_boot/flash_boot 才会真正刷入。
+          # 只写属性不写安装逻辑 -> 看着成功实际什么都没刷。
+          cat > ak3/anykernel.sh <<'AK'
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+
+          ### AnyKernel setup
+          # global properties
+          properties() { '
+          kernel.string=DroidSpaces-dali
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          do.check_boot_version=0
+          device.name1=dali
+          device.name2=
+          device.name3=
+          device.name4=
+          device.name5=
+          supported.versions=
+          supported.patchlevels=
+          supported.vendorpatchlevels=
+          keycheck.timeout=10
+          '; } # end properties
+
+          ### AnyKernel install
+          ## boot shell variables
+          block=boot
+          is_slot_device=auto
+          ramdisk_compression=auto
+          patch_vbmeta_flag=auto
+          no_magisk_check=1
+          # dali: boot 无 ramdisk(ramdisk_size=0), init_boot 才是 ramdisk/KSU 所在,
+          # 所以这里只换 boot 内核, 不碰 init_boot -> 保住现有 LKM root。
+          # 实际刷机走 dd 直接写 boot_a; 下面 block= 仅供 ak3 的 split_boot 内部使用。
+
+          # import functions/variables and setup patching
+          . tools/ak3-core.sh
+
+          # GKI 检查
+          kernel_version=$(cat /proc/version | awk -F '-' '{print $1}' | awk '{print $3}')
+          case $kernel_version in
+              6.6*) ui_print " " "  -> GKI $kernel_version OK";;
+              *) abort "  -> 非 GKI 6.6 设备, 中止。";;
+          esac
+
+          # boot install
+          split_boot
+          if [ -f "$SPLITIMG/ramdisk.cpio" ]; then
+              unpack_ramdisk
+              write_boot
+          else
+              flash_boot
+          fi
+
+          ui_print " " "DroidSpaces kernel installed." " ";
+          AK
+
+          cd ak3 && zip -r9 DroidSpaces-AnyKernel3.zip . -x '*.git*'
+          ls -la DroidSpaces-AnyKernel3.zip
+
+          # 拷进 workspace: upload-artifact 的 path 不展开 $HOME
+          rm -rf "$GITHUB_WORKSPACE/out"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp -v DroidSpaces-AnyKernel3.zip "$GITHUB_WORKSPACE/out/"
+          cp -v Image.lz4 "$GITHUB_WORKSPACE/out/" 2>/dev/null || true
+          ls -la "$GITHUB_WORKSPACE/out/"
+
+      # ── 9. 上传 ──
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DroidSpaces-AnyKernel3
+          path: out/
+          if-no-files-found: error
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: out/*.log
+          if-no-files-found: ignore
