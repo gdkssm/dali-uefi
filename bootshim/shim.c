@@ -117,11 +117,17 @@ void shim_main(uint64_t dtb, uint64_t el)
     clean_dcache(initrd_dst, initrd_dst + isz);
     clean_dcache(fdt_dst, fdt_dst + flen);
 
-    wdt_disable();
     tm_log("S4 jump entry=");
     tm_hex(kernel_entry(kernel_dst));
     tm_log("\n");
 
+#if defined(TEST_HANG_BEFORE_JUMP)
+    /* P11 判别：走到这里就说明 memcpy/FDT/cache 全过。
+     * 关键：这里**故意不关狗**，只持续喂。设备应长挂不复位。*/
+    for (;;) { wdt_kick(); delay_ms(2000); }
+#else
     /* 跳转前把日志落成持久记录，随后复位交给内核 */
+    wdt_disable();
     jump_kernel_final(kernel_entry(kernel_dst), f);
+#endif
 }

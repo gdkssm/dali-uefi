@@ -10,6 +10,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    env:
+      EXTRA_CFLAGS: ${{ vars.EXTRA_CFLAGS }}
     steps:
       - uses: actions/checkout@v4
 
@@ -20,7 +22,7 @@ jobs:
 
       - name: Build payload
         working-directory: bootshim
-        run: make CROSS=aarch64-linux-gnu-
+        run: make CROSS=aarch64-linux-gnu- EXTRA_CFLAGS="$EXTRA_CFLAGS"
 
       - name: Pack boot_b.img (needs stock template)
         working-directory: bootshim

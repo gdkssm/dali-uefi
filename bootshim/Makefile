@@ -4,7 +4,7 @@ LD    := $(CROSS)ld
 OC    := $(CROSS)objcopy
 
 CFLAGS := -O2 -ffreestanding -fno-stack-protector -fno-pic -mgeneral-regs-only \
-          -march=armv8-a -Wall -Wextra -nostdlib -fno-builtin
+          -march=armv8-a -Wall -Wextra -nostdlib -fno-builtin $(EXTRA_CFLAGS)
 LDFLAGS := -T link.ld -nostdlib -static --no-dynamic-linker
 
 KERNEL ?= payload/kernel_Image
