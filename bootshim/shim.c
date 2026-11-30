@@ -78,11 +78,19 @@ extern __attribute__((noreturn)) void jump_kernel_final(uint64_t entry, void *dt
 
 /* 由 start.S 调用；返回则复位 */
 #if defined(TEST_JUMP_SMOKE)
-/* P16：自测桩。**故意不关狗、不喂狗**，跳进来后死等。
- * 31 s 后 WDT 超时自动复位 -> 设备自己回 Android。
- * 自动回来 = 跳跃链路成立；仍挂住 = 跳跃本身坏了。 */
+/* P17：跳到桩后把 WDT 重新使能（带 key）并设短超时，然后死等。
+ * 硬件自己复位 -> 设备约 15 s 后自动回 Android = 跳跃链路成立。
+ * 不需要 PSCI（MTK 走 SMC，hvc 不通）。 */
 static void __attribute__((noinline, noreturn)) smoke_reset(void)
 {
+    volatile uint32_t *reg = (volatile uint32_t *)WDT_BASE;
+    uint32_t mode = reg[0];
+    mode &= ~1u;                      /* 先确保干净 */
+    mode |= 1u | 0x22000000u;         /* bit0=ENABLE，高 8 位写保护 key */
+    reg[1] = 0x00002000u;             /* LENGTH：短超时 */
+    reg[0] = mode;
+    reg[2] = WDT_MAGIC;               /* RESTART */
+    __asm__ volatile("dsb sy; isb" ::: "memory");
     for (;;) { __asm__ volatile("wfe"); }
 }
 #endif
