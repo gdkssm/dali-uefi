@@ -8,7 +8,7 @@ CFLAGS := -O2 -ffreestanding -fno-stack-protector -fno-pic -mgeneral-regs-only \
 LDFLAGS := -T link.ld -nostdlib -static --no-dynamic-linker
 
 KERNEL ?= payload/kernel_Image
-INITRD ?= payload/initrd.cpio.gz
+INITRD ?= payload/initrd.cpio
 OBJS := start.o shim.o fdt.o payload.o
 
 all: Image
