@@ -30,19 +30,16 @@ void tm_hex(uint64_t v)
     for (int i = 0; buf[i]; i++) *g_p++ = buf[i];
 }
 
-/* EFI-stub 内核偏移 0 是 DOS 头，真实代码在 .text 节；取第一节 RVA。
- * 非 PE 镜像返回 0，调用方回退到 base。 */
+/* arm64 Image 头（含 EFI stub）：
+ *   +0x00  ccmp x18,#0,#0xd,pl  -> 编码 0xfa405a4d，字节即 "MZ@\xfa"
+ *   +0x04  b primary_entry
+ * 所以合法入口就是 offset 0：ccmp 无害，顺延执行到 +4 的分支。
+ * （实测 +4 处为 b，目标 = base+0xCE1068，落在镜像内） */
 uint64_t kernel_entry(uint64_t base)
 {
     const uint8_t *k = (const uint8_t *)base;
-    if (k[0] != 'M' || k[1] != 'Z') return base;
-    uint32_t pe = *(const uint32_t *)(k + 0x3c);
-    if (pe < 0x40 || pe > 0x1000) return base;
-    if (k[pe] != 'P' || k[pe + 1] != 'E') return base;
-    uint16_t nsec  = *(const uint16_t *)(k + pe + 6);
-    uint16_t optsz = *(const uint16_t *)(k + pe + 20);
-    if (!nsec) return base;
-    uint32_t va = *(const uint32_t *)(k + pe + 24 + optsz + 8);
-    if (va == 0 || va > 0x2000000UL) return base;
-    return base + va;
+    if (k[0] != 'M' || k[1] != 'Z') return base;      /* 非 EFI-stub 镜像 */
+    uint32_t w = *(const uint32_t *)(k + 4);
+    if ((w >> 26) != 0x05) return base;               /* +4 不是 b 就走 base */
+    return base;
 }
