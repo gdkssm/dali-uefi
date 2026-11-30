@@ -80,14 +80,6 @@ extern __attribute__((noreturn)) void jump_kernel_final(uint64_t entry, void *dt
 #if defined(TEST_JUMP_SMOKE)
 /* P15：自测桩。证明"关 MMU 后跳出去执行 + 读计时器 + PSCI 复位"这条链路成立。
  * 等 45 s 再复位，时间可用来确认确实是这段代码在跑。 */
-static uint64_t __attribute__((noinline)) rd_cntfrq(void)
-{
-    uint64_t v; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(v)); return v;
-}
-static uint64_t __attribute__((noinline)) rd_cntpct(void)
-{
-    uint64_t v; __asm__ volatile("isb; mrs %0, cntpct_el0" : "=r"(v)); return v;
-}
 static void __attribute__((noinline, noreturn)) smoke_reset(void)
 {
     uint64_t hz = rd_cntfrq();
