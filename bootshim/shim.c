@@ -28,8 +28,11 @@ static inline void wdt_kick(void)
 static inline void wdt_disable(void)
 {
     volatile uint32_t *reg = (volatile uint32_t *)WDT_BASE;
-    reg[0] = reg[0] & ~1u;
+    reg[1] = 0x7FFFu;                /* LENGTH = 哨兵，用于下次开机判别谁改过狗 */
+    __asm__ volatile("dsb sy; isb" ::: "memory");
+    reg[0] = reg[0] & ~1u;           /* 清 MODE.TYPE(bit0) 关狗 */
     reg[2] = WDT_MAGIC;
+    __asm__ volatile("dsb sy" ::: "memory");
 }
 
 static inline uint64_t rd_cntpct(void)
