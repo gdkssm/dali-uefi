@@ -9,19 +9,12 @@ LDFLAGS := -T link.ld -nostdlib -static --no-dynamic-linker
 
 KERNEL ?= payload/kernel_Image
 INITRD ?= payload/initrd.cpio.gz
-OBJS := start.o shim.o fdt.o kernel.o initrd.o
+OBJS := start.o shim.o fdt.o payload.o
 
 all: Image
 
-kernel.o: $(KERNEL)
-	cp -f $< kernel.bin
-	$(OC) -I binary -O elf64-littleaarch64 -B aarch64 \
-	      --rename-section .data=.kernel,alloc,load,readonly,code kernel.bin $@
-
-initrd.o: $(INITRD)
-	cp -f $< initrd.bin
-	$(OC) -I binary -O elf64-littleaarch64 -B aarch64 \
-	      --rename-section .data=.initrd,alloc,load,readonly,code initrd.bin $@
+payload.o: payload.S $(KERNEL) $(INITRD)
+	$(CC) $(CFLAGS) -c $< -o $@
 
 %.o: %.c fdt.h
 	$(CC) $(CFLAGS) -c $< -o $@

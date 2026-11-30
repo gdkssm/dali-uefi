@@ -8,10 +8,8 @@
 #define FDT_DST      0xB0000000UL
 #define FDT_MAX      0x100000UL
 
-extern const uint8_t _binary_kernel_bin_start[];
-extern const uint8_t _binary_kernel_bin_end[];
-extern const uint8_t _binary_initrd_bin_start[];
-extern const uint8_t _binary_initrd_bin_end[];
+extern const uint8_t __kernel_start[], __kernel_end[];
+extern const uint8_t __initrd_start[], __initrd_end[];
 uintptr_t __slide;  /* start.S 写入 */
 
 #define RUNTIME(p) ((const uint8_t *)((uintptr_t)(p) + __slide))
@@ -68,10 +66,10 @@ static void jump_kernel(uint64_t entry, void *dtb)
 /* 由 start.S 调用；返回则复位 */
 void shim_main(uint64_t dtb, uint64_t el)
 {
-    const uint8_t *k = RUNTIME(_binary_kernel_bin_start);
-    const uint8_t *ird = RUNTIME(_binary_initrd_bin_start);
-    uint64_t ksz = (uint64_t)(_binary_kernel_bin_end - _binary_kernel_bin_start);
-    uint64_t isz = (uint64_t)(_binary_initrd_bin_end - _binary_initrd_bin_start);
+    const uint8_t *k = RUNTIME(__kernel_start);
+    const uint8_t *ird = RUNTIME(__initrd_start);
+    uint64_t ksz = (uint64_t)(__kernel_end - __kernel_start);
+    uint64_t isz = (uint64_t)(__initrd_end - __initrd_start);
 
     wdt_kick(0x8000);
 
