@@ -77,6 +77,32 @@ extern void clean_dcache(uint64_t start, uint64_t end);
 extern __attribute__((noreturn)) void jump_kernel_final(uint64_t entry, void *dtb);
 
 /* 由 start.S 调用；返回则复位 */
+#if defined(TEST_JUMP_SMOKE)
+/* P15：自测桩。证明"关 MMU 后跳出去执行 + 读计时器 + PSCI 复位"这条链路成立。
+ * 等 45 s 再复位，时间可用来确认确实是这段代码在跑。 */
+static uint64_t __attribute__((noinline)) rd_cntfrq(void)
+{
+    uint64_t v; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(v)); return v;
+}
+static uint64_t __attribute__((noinline)) rd_cntpct(void)
+{
+    uint64_t v; __asm__ volatile("isb; mrs %0, cntpct_el0" : "=r"(v)); return v;
+}
+static void __attribute__((noinline, noreturn)) smoke_reset(void)
+{
+    uint64_t hz = rd_cntfrq();
+    if (!hz) hz = 1000000;
+    uint64_t t0 = rd_cntpct();
+    while (((rd_cntpct() - t0) / hz) < 45) { __asm__ volatile("yield"); }
+    __asm__ volatile(
+        "mov x0, #0x0009\n"
+        "movk x0, #0x8400, lsl #16\n"
+        "hvc #0\n"
+        "1: wfi\n b 1b\n" ::: "x0", "memory");
+    for (;;) {}
+}
+#endif
+
 void shim_main(uint64_t dtb, uint64_t el)
 {
     const uint8_t *k = RUNTIME(__kernel_start);
@@ -131,32 +157,6 @@ void shim_main(uint64_t dtb, uint64_t el)
     tm_log("S4 jump entry=");
     tm_hex(kernel_entry(kernel_dst));
     tm_log("\n");
-
-#if defined(TEST_JUMP_SMOKE)
-/* P15：自测桩。证明"关 MMU 后跳出去执行 + 读计时器 + PSCI 复位"这条链路成立。
- * 等 45 s 再复位，时间可用来确认确实是这段代码在跑。 */
-static uint64_t __attribute__((noinline)) rd_cntfrq(void)
-{
-    uint64_t v; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(v)); return v;
-}
-static uint64_t __attribute__((noinline)) rd_cntpct(void)
-{
-    uint64_t v; __asm__ volatile("isb; mrs %0, cntpct_el0" : "=r"(v)); return v;
-}
-static void __attribute__((noinline, noreturn)) smoke_reset(void)
-{
-    uint64_t hz = rd_cntfrq();
-    if (!hz) hz = 1000000;
-    uint64_t t0 = rd_cntpct();
-    while (((rd_cntpct() - t0) / hz) < 45) { __asm__ volatile("yield"); }
-    __asm__ volatile(
-        "mov x0, #0x0009\n"
-        "movk x0, #0x8400, lsl #16\n"
-        "hvc #0\n"
-        "1: wfi\n b 1b\n" ::: "x0", "memory");
-    for (;;) {}
-}
-#endif
 
 #if defined(TEST_HANG_BEFORE_JUMP)
     /* P11 判别：走到这里就说明 memcpy/FDT/cache 全过。
