@@ -3,7 +3,7 @@
 #include "telemetry.h"
 
 #define WDT_BASE     0x1C010000UL
-#define WDT_MAGIC    0x1971
+#define WDT_MAGIC    0x1971u   /* 写入 +0x08 触发重装 */
 #define ADDR_A       0x80000000UL      /* 2 MB 对齐候选区 */
 #define ADDR_B       0xA0000000UL
 #define INITRD_OFF   0x04000000UL      /* 相对落点的 initrd 偏移 */
@@ -16,11 +16,20 @@ uintptr_t __slide __attribute__((section(".data"))) = 0;  /* start.S 写入 */
 
 #define RUNTIME(p) ((const uint8_t *)((uintptr_t)(p) + __slide))
 
-static inline void wdt_kick(uint32_t ms)
+static inline void wdt_kick(void)
 {
     volatile uint32_t *reg = (volatile uint32_t *)WDT_BASE;
+    reg[2] = WDT_MAGIC;              /* 0x08 RESTART，仅重置计数，不碰超时 */
+}
+
+/* 关狗：清 MODE bit0。内核自己的 mtk_wdt 驱动稍后会按需重新使能。
+ * 不做这一步的话，超时恒为 31 s（LENGTH 在 0x04，踢 RESTART 改不了），
+ * 任何需要 >31 s 才接管的内核必被复位。 */
+static inline void wdt_disable(void)
+{
+    volatile uint32_t *reg = (volatile uint32_t *)WDT_BASE;
+    reg[0] = reg[0] & ~1u;
     reg[2] = WDT_MAGIC;
-    reg[0] = ms;
 }
 
 static inline uint64_t rd_cntpct(void)
@@ -40,7 +49,7 @@ static void delay_ms(uint32_t ms)
     uint64_t t0 = rd_cntpct();
     uint32_t guard = 0;
     while (rd_cntpct() - t0 < ticks) {
-        if ((++guard & 0xFFFFF) == 0) wdt_kick(0x4000);  /* 保持不喂超时 */
+        if ((++guard & 0xFFFFF) == 0) wdt_kick();
     }
 }
 
@@ -67,7 +76,7 @@ void shim_main(uint64_t dtb, uint64_t el)
     uint64_t ksz = (uint64_t)(__kernel_end - __kernel_start);
     uint64_t isz = (uint64_t)(__initrd_end - __initrd_start);
 
-    wdt_kick(0x8000);
+    wdt_kick();
     tm_init();
     tm_log("S1 start el=");
     tm_hex(el);
@@ -77,7 +86,7 @@ void shim_main(uint64_t dtb, uint64_t el)
     if (!dtb || !fdt_ok((const void *)dtb)) {
         tm_log("S1 DTB_INVALID\n");
         /* 无有效 DTB：按 EL 编码驻留后复位，便于观测 */
-        for (uint32_t i = 0; i < 2 + el; i++) { wdt_kick(0x8000); delay_ms(5000); }
+        for (uint32_t i = 0; i < 2 + el; i++) { wdt_kick(); delay_ms(5000); }
         return;
     }
     uint32_t flen = fdt_len((const void *)dtb);
@@ -105,7 +114,7 @@ void shim_main(uint64_t dtb, uint64_t el)
     clean_dcache(initrd_dst, initrd_dst + isz);
     clean_dcache(fdt_dst, fdt_dst + flen);
 
-    wdt_kick(0xFFFFFFFFUL);
+    wdt_disable();
     tm_log("S4 jump entry=");
     tm_hex(kernel_entry(kernel_dst));
     tm_log("\n");
