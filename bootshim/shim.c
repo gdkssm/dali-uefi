@@ -11,7 +11,7 @@
 
 extern const uint8_t __kernel_start[], __kernel_end[];
 extern const uint8_t __initrd_start[], __initrd_end[];
-uintptr_t __slide;  /* start.S 写入 */
+uintptr_t __slide __attribute__((section(".data"))) = 0;  /* start.S 写入 */
 
 #define RUNTIME(p) ((const uint8_t *)((uintptr_t)(p) + __slide))
 
