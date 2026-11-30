@@ -11,12 +11,17 @@ SECTIONS
 
     .rodata : ALIGN(8) { *(.rodata*) }
 
-    /* 内核与 initrd 由 objcopy 生成的段，2 MiB 对齐 */
+    /* 内核放在 2 MiB 对齐处；LK 跳到镜像基址执行我们的代码 */
     .kernel : ALIGN(0x200000) {
         __kernel_start = .;
         KEEP(*(.kernel))
         __kernel_end = .;
     }
+
+    /* 内核启动会清零 [base+0x200000, base+0x200000+image_size)，
+     * 因此 initrd 必须落在这之后再往后留一点，原地使用、不做拷贝。 */
+    . = ALIGN(0x200000);
+    . += 0x1800000;
 
     .initrd : ALIGN(0x1000) {
         __initrd_start = .;
@@ -37,5 +42,4 @@ SECTIONS
         . += 0x40000;
         __stack_top = .;
     }
-
 }

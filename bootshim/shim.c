@@ -77,16 +77,12 @@ void shim_main(uint64_t dtb, uint64_t el)
     uint32_t flen = fdt_len((const void *)dtb);
     if (flen < 0x100 || flen > 0x200000) flen = 0x20000;
 
-    /* 2. 内核原地运行（LK 已解压好），initrd 必须避开内核 bss：
-     *    内核启动会清零 [k+filesize, k+image_size)，所以放到 image_size 之后。 */
+    /* 2. 全部原地使用：链接时已把 initrd 放在内核 bss 之外 */
     uint64_t kernel_dst = (uint64_t)k;
-    uint64_t img_size   = *(const volatile uint64_t *)(k + 16);
-    if (img_size < ksz) img_size = ksz;
-    uint64_t initrd_dst = (kernel_dst + ((img_size + 0x1FFFFFULL) & ~0x1FFFFFULL));
+    uint64_t initrd_dst = (uint64_t)ird;
     uint64_t fdt_dst    = (initrd_dst + isz + 0xFFFULL) & ~0xFFFULL;
 
-    /* 3. 搬入 initrd，复制并修补 FDT */
-    mem_copy((uint8_t *)initrd_dst, ird, isz);
+    /* 3. 复制并修补 FDT（放在 initrd 之后） */
     mem_copy((uint8_t *)fdt_dst, (const uint8_t *)dtb, flen);
     void *f = (void *)fdt_dst;
 
