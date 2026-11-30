@@ -108,8 +108,10 @@ void shim_main(uint64_t dtb, uint64_t el)
     fdt_set_u32(f, "/chosen", "linux,initrd-start", (uint32_t)initrd_dst);
     fdt_set_u32(f, "/chosen", "linux,initrd-end", (uint32_t)(initrd_dst + isz));
 
-    /* 5. 追加 bootargs：禁 KASLR，避免内核自行重定位失败 */
-    fdt_set_str(f, "/chosen", "bootargs", "nokaslr");
+    /* 5. 设 bootargs：禁 KASLR；panic=10 作为"内核是否跑起来"的探针——
+     * 只要进到 panic 就会 10 s 后自动重启；不重启即说明卡在入口之前。 */
+    fdt_set_str(f, "/chosen", "bootargs",
+                "nokaslr maxcpus=1 ignore_loglevel keep_bootcon panic=10");
     tm_log("S3 chosen ok\n");
 
     /* 6. 刷 cache 到 PoC，再关 MMU/cache 跳转 */
