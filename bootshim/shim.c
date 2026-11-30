@@ -68,6 +68,7 @@ void shim_main(uint64_t dtb, uint64_t el)
     uint64_t isz = (uint64_t)(__initrd_end - __initrd_start);
 
     wdt_kick(0x8000);
+    tm_init();
     tm_log("S1 start el=");
     tm_hex(el);
     tm_log(" dtb="); tm_hex(dtb); tm_log(" ksz="); tm_hex(ksz); tm_log(" isz="); tm_hex(isz); tm_log("\n");
@@ -109,11 +110,6 @@ void shim_main(uint64_t dtb, uint64_t el)
     tm_hex(kernel_entry(kernel_dst));
     tm_log("\n");
 
-    /* 时间指纹：到这里已证明 shim 全程跑通。
-     * 持续喂狗 47 秒后跳转 → 若观察到 ~77s 复位，即 shim 执行完毕；
-     * ~30s 复位 = 指纹循环没跑到（早期崩）；~12s 复位 = 内核与 init 都活了。 */
-    extern __attribute__((noreturn)) void fp_mark(unsigned);
-    fp_mark(47);
-
+    /* 跳转前把日志落成持久记录，随后复位交给内核 */
     jump_kernel_final(kernel_entry(kernel_dst), f);
 }

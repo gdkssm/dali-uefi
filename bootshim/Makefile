@@ -9,7 +9,7 @@ LDFLAGS := -T link.ld -nostdlib -static --no-dynamic-linker
 
 KERNEL ?= payload/kernel_Image
 INITRD ?= payload/initrd.gz
-OBJS := start.o shim.o fdt.o jump.o telemetry.o fingerprint.o payload.o
+OBJS := start.o shim.o fdt.o jump.o telemetry.o payload.o
 
 all: Image
 
