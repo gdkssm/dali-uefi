@@ -41,6 +41,10 @@ def main():
         new_end = PAGE + len(k)
         new_voff = (new_end + PAGE - 1) // PAGE * PAGE
         assert new_voff + vsz < len(b) - 64, '搬到新位置后越界'
+        if new_voff != voff:
+            print('!! 内核超出原 vbmeta 位置，vbmeta 被搬走:',
+                  hex(voff), '->', hex(new_voff),
+                  '(LK 可能判 invalid boot image header)')
 
     # 内核会盖住旧 vbmeta / hashtree 区，先清掉旧 vbmeta 再写内核
     if has_avb:

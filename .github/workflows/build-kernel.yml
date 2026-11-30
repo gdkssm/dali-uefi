@@ -127,8 +127,10 @@ jobs:
             sudo apt-get install -y -qq gcc-aarch64-linux-gnu >/dev/null
             # 打补丁: 忽略 LK 传入的外部 initrd (Android ramdisk)，否则内建 initramfs 被覆盖
             python3 "$GITHUB_WORKSPACE/kernel/ignore_ext_initrd.py" "$HOME/k/common"
-            aarch64-linux-gnu-gcc -static -O2 -o "$GITHUB_WORKSPACE/kernel/initramfs/init" \
-              "$GITHUB_WORKSPACE/kernel/initramfs/init.c"
+            aarch64-linux-gnu-gcc -static -Os -nostdlib -ffreestanding -fno-stack-protector \
+              -fno-pic -no-pie -o "$GITHUB_WORKSPACE/kernel/initramfs/init" \
+              "$GITHUB_WORKSPACE/kernel/initramfs-src/init.c"
+            ls -l "$GITHUB_WORKSPACE/kernel/initramfs/init"
             chmod +x "$GITHUB_WORKSPACE/kernel/initramfs/init"
             echo "CONFIG_INITRAMFS_SOURCE=\"$GITHUB_WORKSPACE/kernel/initramfs\"" >> "$DEFCONFIG"
             grep -q '^CONFIG_INITRAMFS_COMPRESSION_GZIP=' "$DEFCONFIG" \
