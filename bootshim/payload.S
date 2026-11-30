@@ -12,5 +12,5 @@ __kernel_end:
     .global __initrd_start
     .global __initrd_end
 __initrd_start:
-    .incbin "payload/initrd.cpio"
+    .incbin "payload/initrd.gz"
 __initrd_end:

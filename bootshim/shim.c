@@ -45,7 +45,9 @@ static void delay_ms(uint32_t ms)
 
 static void mem_copy(uint8_t *d, const uint8_t *s, uint64_t n)
 {
-    while (n--) *d++ = *s++;
+    /* memmove 语义：区间重叠且 d>s 时反向复制 */
+    if (d > s && d < s + n) { d += n; s += n; while (n--) *--d = *--s; }
+    else                    { while (n--) *d++ = *s++; }
 }
 
 static uint32_t fdt_len(const void *f)
@@ -53,16 +55,8 @@ static uint32_t fdt_len(const void *f)
     return ((const uint32_t *)f)[1] ? __builtin_bswap32(((const uint32_t *)f)[1]) : 0;
 }
 
-static void jump_kernel(uint64_t entry, void *dtb)
-{
-    __asm__ volatile(
-        "mov x0, %0\n"
-        "mov x1, #0\n"
-        "mov x2, #0\n"
-        "mov x3, #0\n"
-        "br  %1\n"
-        :: "r"((uint64_t)dtb), "r"(entry) : "x0", "x1", "x2", "x3", "memory");
-}
+extern void clean_dcache(uint64_t start, uint64_t end);
+extern __attribute__((noreturn)) void jump_kernel_final(uint64_t entry, void *dtb);
 
 /* 由 start.S 调用；返回则复位 */
 void shim_main(uint64_t dtb, uint64_t el)
@@ -83,29 +77,30 @@ void shim_main(uint64_t dtb, uint64_t el)
     uint32_t flen = fdt_len((const void *)dtb);
     if (flen < 0x100 || flen > 0x200000) flen = 0x20000;
 
-    /* 2. 选一个不与自身重叠的落点 */
-    uint64_t self     = (uint64_t)k - 0x200000ULL;          /* 自身镜像基址 */
-    uint64_t self_end = (uint64_t)ird + isz;                /* 载荷末尾 */
-    uint64_t dst = ADDR_A;
-    if (dst < self_end && dst + 0x10000000ULL > self) dst = ADDR_B;
-    if (dst < self_end && dst + 0x10000000ULL > self) dst = 0x60000000UL;
+    /* 2. 内核原地运行（LK 已解压好），initrd 必须避开内核 bss：
+     *    内核启动会清零 [k+filesize, k+image_size)，所以放到 image_size 之后。 */
+    uint64_t kernel_dst = (uint64_t)k;
+    uint64_t img_size   = *(const volatile uint64_t *)(k + 16);
+    if (img_size < ksz) img_size = ksz;
+    uint64_t initrd_dst = (kernel_dst + ((img_size + 0x1FFFFFULL) & ~0x1FFFFFULL));
+    uint64_t fdt_dst    = (initrd_dst + isz + 0xFFFULL) & ~0xFFFULL;
 
-    uint64_t initrd_dst = dst + INITRD_OFF;
-    uint64_t fdt_dst    = dst + FDT_OFF;
-
-    /* 3. 搬内核与 initrd */
-    mem_copy((uint8_t *)dst, k, ksz);
+    /* 3. 搬入 initrd，复制并修补 FDT */
     mem_copy((uint8_t *)initrd_dst, ird, isz);
-
-    /* 4. 复制并修补 FDT */
     mem_copy((uint8_t *)fdt_dst, (const uint8_t *)dtb, flen);
     void *f = (void *)fdt_dst;
 
     fdt_set_u32(f, "/chosen", "linux,initrd-start", (uint32_t)initrd_dst);
     fdt_set_u32(f, "/chosen", "linux,initrd-end", (uint32_t)(initrd_dst + isz));
 
-    /* 5. 跳转：text_offset = 0，入口即载入地址 */
-    uint64_t entry = dst;
-    wdt_kick(0xFFFFFFFFUL);   /* 之后不再喂狗：内核起不来则长时间挂住 */
-    jump_kernel(entry, f);
+    /* 5. 追加 bootargs：禁 KASLR，避免内核自行重定位失败 */
+    fdt_set_str(f, "/chosen", "bootargs", "nokaslr");
+
+    /* 6. 刷 cache 到 PoC，再关 MMU/cache 跳转 */
+    clean_dcache(kernel_dst, kernel_dst + ksz);
+    clean_dcache(initrd_dst, initrd_dst + isz);
+    clean_dcache(fdt_dst, fdt_dst + flen);
+
+    wdt_kick(0xFFFFFFFFUL);
+    jump_kernel_final(kernel_dst, f);
 }
