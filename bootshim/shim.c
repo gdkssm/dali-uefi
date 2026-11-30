@@ -4,6 +4,11 @@
 
 #define WDT_BASE     0x1C010000UL
 #define WDT_MAGIC    0x1971u   /* 写入 +0x08 触发重装 */
+
+/* 落位：内核必须 2 MB 对齐；三者互不重叠，且都低于 LK 放的 ramdisk(0xa6f00000) */
+#define KERNEL_LOAD  0x90000000UL
+#define INITRD_LOAD  0x94000000UL
+#define FDT_LOAD     0x96000000UL
 #define ADDR_A       0x80000000UL      /* 2 MB 对齐候选区 */
 #define ADDR_B       0xA0000000UL
 #define INITRD_OFF   0x04000000UL      /* 相对落点的 initrd 偏移 */
@@ -95,10 +100,14 @@ void shim_main(uint64_t dtb, uint64_t el)
     uint32_t flen = fdt_len((const void *)dtb);
     if (flen < 0x100 || flen > 0x200000) flen = 0x20000;
 
-    /* 2. 全部原地使用：链接时已把 initrd 放在内核 bss 之外 */
-    uint64_t kernel_dst = (uint64_t)k;
-    uint64_t initrd_dst = (uint64_t)ird;
-    uint64_t fdt_dst    = (initrd_dst + isz + 0xFFFULL) & ~0xFFFULL;
+    /* 2. 内核必须放在 2 MB 对齐地址（arm64 boot 协议：text_offset=0 起算于
+     * 2 MB 对齐基址）。原地使用 __kernel_start 不对齐，内核在 primary_entry
+     * 之前建页表即崩，表现为无声硬挂。这里显式搬到固定地址。 */
+    uint64_t kernel_dst = KERNEL_LOAD;
+    uint64_t initrd_dst = INITRD_LOAD;
+    uint64_t fdt_dst    = FDT_LOAD;
+    mem_copy((uint8_t *)kernel_dst, k, ksz);
+    mem_copy((uint8_t *)initrd_dst, ird, isz);
 
     /* 3. 复制并修补 FDT（放在 initrd 之后） */
     tm_log("S2 fdt ok\n");
@@ -123,10 +132,39 @@ void shim_main(uint64_t dtb, uint64_t el)
     tm_hex(kernel_entry(kernel_dst));
     tm_log("\n");
 
+#if defined(TEST_JUMP_SMOKE)
+/* P15：自测桩。证明"关 MMU 后跳出去执行 + 读计时器 + PSCI 复位"这条链路成立。
+ * 等 45 s 再复位，时间可用来确认确实是这段代码在跑。 */
+static uint64_t __attribute__((noinline)) rd_cntfrq(void)
+{
+    uint64_t v; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(v)); return v;
+}
+static uint64_t __attribute__((noinline)) rd_cntpct(void)
+{
+    uint64_t v; __asm__ volatile("isb; mrs %0, cntpct_el0" : "=r"(v)); return v;
+}
+static void __attribute__((noinline, noreturn)) smoke_reset(void)
+{
+    uint64_t hz = rd_cntfrq();
+    if (!hz) hz = 1000000;
+    uint64_t t0 = rd_cntpct();
+    while (((rd_cntpct() - t0) / hz) < 45) { __asm__ volatile("yield"); }
+    __asm__ volatile(
+        "mov x0, #0x0009\n"
+        "movk x0, #0x8400, lsl #16\n"
+        "hvc #0\n"
+        "1: wfi\n b 1b\n" ::: "x0", "memory");
+    for (;;) {}
+}
+#endif
+
 #if defined(TEST_HANG_BEFORE_JUMP)
     /* P11 判别：走到这里就说明 memcpy/FDT/cache 全过。
      * 关键：这里**故意不关狗**，只持续喂。设备应长挂不复位。*/
     for (;;) { wdt_kick(); delay_ms(2000); }
+#elif defined(TEST_JUMP_SMOKE)
+    wdt_disable();
+    jump_kernel_final((uint64_t)smoke_reset, f);
 #else
     /* 跳转前把日志落成持久记录，随后复位交给内核 */
     wdt_disable();

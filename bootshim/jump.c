@@ -101,5 +101,6 @@ void jump_kernel_final2(uint64_t entry, void *dtb, uint64_t sp)
 __attribute__((noreturn, noinline))
 void jump_kernel_final(uint64_t entry, void *dtb)
 {
-    jump_kernel_final2(entry, dtb, 0);
+    /* SP=0 是地雷：C 代码一压栈就写地址 0。给 EL1 一个合法栈顶。 */
+    jump_kernel_final2(entry, dtb, 0x8E000000UL);
 }
