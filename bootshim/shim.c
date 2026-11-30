@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include "fdt.h"
+#include "telemetry.h"
 
 #define WDT_BASE     0x1C010000UL
 #define WDT_MAGIC    0x1971
@@ -67,9 +68,13 @@ void shim_main(uint64_t dtb, uint64_t el)
     uint64_t isz = (uint64_t)(__initrd_end - __initrd_start);
 
     wdt_kick(0x8000);
+    tm_log("S1 start el=");
+    tm_hex(el);
+    tm_log(" dtb="); tm_hex(dtb); tm_log(" ksz="); tm_hex(ksz); tm_log(" isz="); tm_hex(isz); tm_log("\n");
 
     /* 1. 校验 DTB */
     if (!dtb || !fdt_ok((const void *)dtb)) {
+        tm_log("S1 DTB_INVALID\n");
         /* 无有效 DTB：按 EL 编码驻留后复位，便于观测 */
         for (uint32_t i = 0; i < 2 + el; i++) { wdt_kick(0x8000); delay_ms(5000); }
         return;
@@ -83,6 +88,7 @@ void shim_main(uint64_t dtb, uint64_t el)
     uint64_t fdt_dst    = (initrd_dst + isz + 0xFFFULL) & ~0xFFFULL;
 
     /* 3. 复制并修补 FDT（放在 initrd 之后） */
+    tm_log("S2 fdt ok\n");
     mem_copy((uint8_t *)fdt_dst, (const uint8_t *)dtb, flen);
     void *f = (void *)fdt_dst;
 
@@ -91,6 +97,7 @@ void shim_main(uint64_t dtb, uint64_t el)
 
     /* 5. 追加 bootargs：禁 KASLR，避免内核自行重定位失败 */
     fdt_set_str(f, "/chosen", "bootargs", "nokaslr");
+    tm_log("S3 chosen ok\n");
 
     /* 6. 刷 cache 到 PoC，再关 MMU/cache 跳转 */
     clean_dcache(kernel_dst, kernel_dst + ksz);
@@ -98,5 +105,8 @@ void shim_main(uint64_t dtb, uint64_t el)
     clean_dcache(fdt_dst, fdt_dst + flen);
 
     wdt_kick(0xFFFFFFFFUL);
-    jump_kernel_final(kernel_dst, f);
+    tm_log("S4 jump entry=");
+    tm_hex(kernel_entry(kernel_dst));
+    tm_log("\n");
+    jump_kernel_final(kernel_entry(kernel_dst), f);
 }
