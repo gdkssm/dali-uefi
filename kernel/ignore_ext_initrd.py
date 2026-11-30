@@ -25,7 +25,7 @@ if not f.is_file():
 
 src = f.read_text()
 pat = re.compile(r"err = unpack_to_rootfs\(\(char \*\)initrd_start")
-src, n = pat.subn("err = 0 && unpack_to_rootfs((char *)initrd_start", src)
+src, n = pat.subn("if (0) err = unpack_to_rootfs((char *)initrd_start", src)
 if not n:
     ctx = [l for l in src.splitlines() if "initrd_start" in l][:8]
     print("::error::未找到 initrd_start 解包锚点，候选行：")
