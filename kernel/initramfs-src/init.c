@@ -43,7 +43,7 @@ void _start(void) {
     sc(SYS_setsid, 0, 0, 0);
 
     // 1) 先落一个标记，证明 init 真的执行了
-    mkfile("/dali_init_mark", "init ran: p27\n");
+    mkfile("/dali_init_mark", "init ran: p30\n");
 
     // 2) 挂载基本文件系统
     sc4(SYS_mount, (s64)"proc", (s64)"/proc", (s64)"proc", 0, 0);
@@ -55,13 +55,15 @@ void _start(void) {
 
     // 3) sleep 100s —— 用 105s 判活的关键
     {
-        struct { long sec, nsec; } ts = { 100, 0 };
+        struct { long sec, nsec; } ts = { 20, 0 };
         sc(SYS_nanosleep, (s64)&ts, 0, 0);
     }
 
     // 4) 以 linux_ok 重启，Android 里可读 ro.boot.bootreason 验证
     say("DALI: sleeping done, rebooting\n");
-    sc4(SYS_reboot, 0xfee1dead, 672274793, 0x4321fedc, 0, 0); // LINUX_REBOOT_CMD_RESTART
+    // RESTART2 + 自定义 reason，重启后 bootreason = reboot,dalip30
+    sc4(SYS_reboot, 0xfee1dead, 672274793, 0xa1b2c3d4,
+        (s64)"dalip30", 0);
 
     for (;;) sc(SYS_nanosleep, 0, 0, 0);
 }
