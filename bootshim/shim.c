@@ -78,20 +78,12 @@ extern __attribute__((noreturn)) void jump_kernel_final(uint64_t entry, void *dt
 
 /* 由 start.S 调用；返回则复位 */
 #if defined(TEST_JUMP_SMOKE)
-/* P15：自测桩。证明"关 MMU 后跳出去执行 + 读计时器 + PSCI 复位"这条链路成立。
- * 等 45 s 再复位，时间可用来确认确实是这段代码在跑。 */
+/* P16：自测桩。**故意不关狗、不喂狗**，跳进来后死等。
+ * 31 s 后 WDT 超时自动复位 -> 设备自己回 Android。
+ * 自动回来 = 跳跃链路成立；仍挂住 = 跳跃本身坏了。 */
 static void __attribute__((noinline, noreturn)) smoke_reset(void)
 {
-    uint64_t hz = rd_cntfrq();
-    if (!hz) hz = 1000000;
-    uint64_t t0 = rd_cntpct();
-    while (((rd_cntpct() - t0) / hz) < 45) { __asm__ volatile("yield"); }
-    __asm__ volatile(
-        "mov x0, #0x0009\n"
-        "movk x0, #0x8400, lsl #16\n"
-        "hvc #0\n"
-        "1: wfi\n b 1b\n" ::: "x0", "memory");
-    for (;;) {}
+    for (;;) { __asm__ volatile("wfe"); }
 }
 #endif
 
@@ -155,7 +147,7 @@ void shim_main(uint64_t dtb, uint64_t el)
      * 关键：这里**故意不关狗**，只持续喂。设备应长挂不复位。*/
     for (;;) { wdt_kick(); delay_ms(2000); }
 #elif defined(TEST_JUMP_SMOKE)
-    wdt_disable();
+    /* 不调 wdt_disable：让看门狗自己超时复位，作为"跳到桩成功"的信号 */
     jump_kernel_final((uint64_t)smoke_reset, f);
 #else
     /* 跳转前把日志落成持久记录，随后复位交给内核 */
