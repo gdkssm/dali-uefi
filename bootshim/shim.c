@@ -108,5 +108,12 @@ void shim_main(uint64_t dtb, uint64_t el)
     tm_log("S4 jump entry=");
     tm_hex(kernel_entry(kernel_dst));
     tm_log("\n");
+
+    /* 时间指纹：到这里已证明 shim 全程跑通。
+     * 持续喂狗 47 秒后跳转 → 若观察到 ~77s 复位，即 shim 执行完毕；
+     * ~30s 复位 = 指纹循环没跑到（早期崩）；~12s 复位 = 内核与 init 都活了。 */
+    extern __attribute__((noreturn)) void fp_mark(unsigned);
+    fp_mark(47);
+
     jump_kernel_final(kernel_entry(kernel_dst), f);
 }
