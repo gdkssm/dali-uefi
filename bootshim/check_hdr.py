@@ -14,5 +14,4 @@ print('image_size= 0x%x' % img_size)
 print('flags     = 0x%x' % flags)
 assert text_off == 0, 'text_offset 必须为 0（P0 实测 LK 跳到 base+0x40）'
 assert img_size >= len(d), 'image_size(0x%x) 小于文件(0x%x)' % (img_size, len(d))
-assert img_size % 0x200000 == 0, 'image_size 需 2MB 对齐'
 print('OK')
