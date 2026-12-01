@@ -1,49 +1,59 @@
-# 交接：dali-k80-uefi BootShim 现状（2026-11-30 15:5x）
+# 交接：dali-k80-uefi 现状（2026-12-01 12:40）
 
 ## 目标
-不依赖 Android，在 B 槽（`boot_b`）用自己的载荷启动 Linux。
-路线：LK 把 boot 分区当内核加载并跳转 → 我们放 aarch64 裸机 shim，自带内核 + initramfs，修 FDT 后跳 Linux。
+Redmi K80 Ultra（dali / mt6991 / MT6991，Android 17，KSU root），B 槽（`boot_b` + `init_boot_b` + `misc`）原生启动 Linux，A 槽 Android 保持可用。
 
-## 硬约束
-- `lk_a` / `lk_b` 一律不写。
-- A 槽（boot_a / init_boot_a / vendor_boot_a / vbmeta_a）只跑 Android，禁止写入；只读导出允许。
-- 任何写入前先备份；**每次分区写入都必须先经用户确认**。
+## 硬约束（务必遵守）
+- `lk_a` / `lk_b` 永不写。
+- A 槽分区只读，禁止写入。
+- `vbmeta_b` 保持签名版，不搬 vbmeta（内核必须 < 0x1088000 = 17.28MB，且必须 gzip 压缩，裸 Image 会让 LK panic "No magic number of compression"）。
+- **任何 `dd` 写分区前必须单独获得用户明确同意**，一次也不行。
+- **绝不主动 reboot**，测试重启由用户手动执行。
+- 回复 ≤50 字，省钱模式。
 
-## 已证实
-| 事实 | 证据 |
-|---|---|
-| LK 会跳进 boot 载荷执行 | P0 shim 使复位周期从 31 s → ~100 s |
-| 载荷可原地跑（无 reloc，slide 由 `adr` 求） | start.S + `__slide` |
-| 内核入口 = Image 偏移 0（`ccmp` 伪装 `MZ`，+4 是 `b primary_entry`） | 反汇编确认 |
-| AVB 容忍哈希不匹配 | 各轮刷写均可引导 |
+## 已跑通的链路
+1. 自编 gzip 内核（ACK 6.6.118 `android15-6.6.118_r00`，DroidSpaces sysvipc kABI patch）< 17.28MB → `boot_b`，vbmeta/hashtree 原位。
+2. **真正生效的 ramdisk 是 `init_boot_b`**（boot ramdisk 与 vendor_boot 头改动都被 LK 忽略）。
+3. `init_boot_b` ramdisk = 661KB busybox rootfs（`/init` 为 ash 脚本），以 PID1 运行成功。
+4. vendor ramdisk 会被内核解包，`/lib/modules` 下 278 个 .ko 可用。
+5. 日志通道 = `/sys/fs/pstore/console-ramoops-0`（su 可读，仅上一次冷启动有效），脚本用 `echo ... > /dev/kmsg` 打 `DALI-MARK:`。
 
-## 已推翻
-- initramfs 注入 B 槽。
-- 整镜像重建 vendor_boot（LK 判 `invalid boot image header`）。
-- **ramoops / pstore 写日志**：Android 每次启动把 2 MB console 区写满，我们的记录被覆盖（两次尝试，含修正 `persistent_ram_buffer` 布局）。
-- 靠"复位耗时"猜阶段（不可靠，已弃）。
+## 近期关键结论（p50–p57）
+- 模块加载：多遍 + 依赖顺序后，UFS/ISE 全套 .ko 全部 insmod 成功（`mtk-ise-mailbox` 提供 `ise_mailbox_request` 是早期卡点）。
+- `mpbe_ufs_transfer_trace`、`ufs_mtk_rpmb_get_raw_dev` 的 Unknown symbol 只是加载中间态打印，最终成功。
+- **真正卡点**：dmesg 有 `initcall ufshcd_core_init blacklisted`（LK 通过 bootconfig 注入 `kernel.initcall_blacklist`，cmdline 里看不到）。UFS 核心 initcall 被跳过 → `16810000.ufshci` 永远无 driver，`/dev/block` 空。`16800000.ufsphy` 已正常绑定 `ufs_mtk_phy`。
+- 对策（已提交、构建中）：CI 里把 `drivers/ufs/core/ufshcd.c` 的 `ufshcd_core_init` 改名为 `ufshcd_core_init_dali`，绕过按名字匹配的黑名单。commit `ce50cae`，触发于 12:35，`initramfs=on`。
 
-## 关键 bug 线索（最后修正，待实测）
-- **看门狗语义搞错了**：MTK WDT 超时在 `LENGTH(+0x04)`；`+0x08` 只是 RESTART（写 `0x1971` 重装）；而旧代码把毫秒值写进 `MODE(+0x00)`，`wdt_kick(0xFFFFFFFF)` 根本没延长超时 → 31 s 必复位。这就是 P3–P8 全部 `bootreason=Watchdog` 的原因。
-- 新代码：`wdt_kick()` 只写 RESTART；跳转前 `wdt_disable()` 清 `MODE bit0` 关狗，让内核自己接管（内核 mtk_wdt 驱动会重新使能）。
-- 代价：内核若不接管，设备会**挂死不自动回退**，需长按电源。这是有意换来的：能区分"内核接管"与"看门狗打死"。
+## 仓库 / CI
+- `https://github.com/yo-www/dali-k80-uefi`（私有），本地 `/var/minis/workspace/dali-k80-uefi/src/repo`。
+- workflow `build-kernel.yml`（run 标题 `b-on` / `b-off`），输入 `initramfs: on|off`。
+- `kernel/mkboot.py`：`python3 kernel/mkboot.py <原厂boot_b> <Image> <out.img> [ramdisk]`。
+- `kernel/initramfs/init`：rootfs 的 /init 脚本（同步维护）。
+- 打包 init_boot_b 的本地脚本思路：读原厂 `init_boot_b_orig.img`，把 gzip ramdisk 写进 0x1000，改 header 的 ramdisk_size 字段。
 
-## 当前产物链路
-1. `bootshim/` 源码 → GitHub Actions（`.github/workflows/build.yml`）用 `gcc-aarch64-linux-gnu` 编译 → 产出 `Image`（CJK：含内嵌内核与 initrd）。
-2. 本机用 `_bundle/probe/mkboot2.py --stock <原厂boot_b> --kernel Image.gz -o boot_b.img` 打包。
-3. 用 `misc_slotb_try1.img`（`slotctl` 生成：b prio=15 retry=1，a prio=14）让 LK 试一次 B 槽。
-4. 设备侧 `dd` 写入（Shizuku/root），回读 md5 校验。
+## 分区状态
+- 当前 `init_boot_b` = p57 `f4fd22bd34d1f4adc89a016fcf42ce18`
+- `boot_b` = p35 `060fe15f256fe9a5938e5324750489d7`
+- `misc` = 原厂 `bde14390…`（B 槽一次性尝试耗尽后自动回 A）；试验前写 `misc_b_try1.img` `0fc826b5aa2633a000a2466abceff922`
+- 原厂：boot_b `6c7640b978282acde08ab63907bc603f`、vendor_boot_b `872d75bb280ce6c96f42878d6cb184b1`、init_boot_b `120e7d3e1ca84348531ad015dbe1c71a`
 
-## 目录约定
-- 日常在沙箱 `/var/minis/workspace/dali-k80-uefi/`。
-- 跨设备/长期留存放 `/sdcard/Documents/Minis/dali-k80-uefi/`（`backup/` 原厂镜像、`README.md`）；临时共享 `/sdcard/Documents/Minis/TMP/`。
-- 原厂备份：`boot_b_orig_20261129.img`（md5 `6c7640b9…`）、`misc_orig_20261129.img`、`boot_a` 只读导出（md5 `81c95064…`）。
-- 回滚：`su -c sh /data/local/tmp/rollback_dali.sh`。
+## 刷写命令模板
+```
+android-shizuku-cli exec "su -c 'cd /data/data/com.openminis.app/files/minis-global/shared/tmp && \
+ dd if=init_boot_b_pNN.img of=/dev/block/by-name/init_boot_b bs=1M; \
+ dd if=misc_b_try1.img of=/dev/block/by-name/misc bs=1M; sync; \
+ md5sum /dev/block/by-name/init_boot_b'"
+```
+镜像须先放到宿主 `/data/data/com.openminis.app/files/minis-global/shared/tmp/`（PRoot 内的 `/var/minis` root 侧不可见）。
 
-## 下一步（按优先级）
-1. 实测关狗版（commit `b428612` → CI 产物）：看设备是自行回 Android（`ro.boot.bootreason`）还是挂死。
-2. 若仍失败且无任何输出：放弃"猜"，先做一个最小可见通道（P0 式时间指纹：关狗前驻留 N 秒再 PSCI reset，用不同 N 编码不同阶段）。
-3. 内核起来后的真实问题还没碰：`/chosen` 修补是否被接受、initramfs 能否展开、UFS 缺失（init 里已避开挂载，只做 `reboot -f linux_ok`）。
+## 下一步
+1. 等 `ce50cae` 构建完，取 Image，重打 `boot_b`（p58），配合当前 init_boot rootfs 测 UFS 能否 probe。
+2. 若仍未绑定：查 phy link 是否成功（`ufs_mtk_phy` 已绑定，看 phy power_on 是否报错）、clock/power-domain 是否因最小 rootfs 缺失而未就绪。
+3. UFS 通了以后：解析 GPT / 挂 `super`（dynamic partitions，需 dm-linear）或读 `userdata`。
+
+## 附件
+- 镜像存档（556MB，未上传）：`/var/minis/mounts/Minis/dali-k80-uefi/images/`
+- 关键小文件：`kernel/initramfs/init`、`kernel/mkboot.py`、`kernel/docs/*.md`
 
 ## 注意
-- GitHub token 曾在聊天中明文出现，务必吊销重建。
+- GitHub token 曾在聊天中明文出现，建议吊销重建。
