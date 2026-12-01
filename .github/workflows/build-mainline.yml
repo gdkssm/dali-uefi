@@ -35,6 +35,8 @@ jobs:
             git clone --depth 1 https://github.com/liudaoziwa/mainline-mt6991.git src && break
             sleep 10
           done
+          find src -name '*.sh' -exec chmod +x {} +
+          chmod +x src/scripts/* 2>/dev/null || true
           ls src/build.sh src/rmx6688.fragment
 
       - name: install dali dts
