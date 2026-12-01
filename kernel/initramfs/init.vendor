@@ -1,0 +1,24 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin
+busybox mount -t proc proc /proc 2>/dev/null
+busybox mount -t sysfs sys /sys 2>/dev/null
+busybox mount -t devtmpfs dev /dev 2>/dev/null
+log(){ echo "DALI-MARK: $*" > /dev/kmsg; }
+log "init pid=$$ p57"
+MODS="mtk-mbox mtk-mbox-mailbox mtk-ise-mailbox mtk_rpmsg_mbox tinysys-scmi ise_lpm miev mpbe ise-trusty-ipc ise-trusty-log ise-trusty-virtio ise-trusty aee_aed mrdump aee_hangdet irq-dbg blocktag rpmb phy-mtk-ufs ufs-mediatek-dbg ufs-mediatek-mod-ise rpmb-mtk"
+for p in 1 2 3; do
+  for m in $MODS; do
+    [ -e /sys/module/$(echo $m | busybox tr '-' '_') ] && continue
+    busybox insmod /lib/modules/$m.ko 2>/dev/null
+  done
+done
+DEV="$(busybox ls /sys/bus/platform/devices/ 2>/dev/null | busybox grep -iE '1680|1681' | busybox tr '\n' ' ')"
+log "devs: $DEV"
+for d in /sys/bus/platform/devices/*1680* /sys/bus/platform/devices/*1681*; do
+  [ -e "$d" ] || continue
+  log "node $(busybox basename $d) driver=$(busybox readlink $d/driver 2>/dev/null | busybox xargs busybox basename 2>/dev/null)"
+done
+busybox dmesg | busybox grep -iE 'ufs|ufshcd|mtk-phy|ufsphy' | busybox tail -20 | while read l; do log "K $l"; done
+busybox sleep 3
+busybox reboot -f
+busybox sleep 30

@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include "fdt.h"
 #include "telemetry.h"
+#include "inflate.h"
 
 #define WDT_BASE     0x1C010000UL
 #define WDT_MAGIC    0x1971u   /* 写入 +0x08 触发重装 */
@@ -98,10 +99,17 @@ static void __attribute__((noinline, noreturn)) smoke_reset(void)
 
 void shim_main(uint64_t dtb, uint64_t el)
 {
-    const uint8_t *k = RUNTIME(__kernel_start);
     const uint8_t *ird = RUNTIME(__initrd_start);
     uint64_t ksz = (uint64_t)(__kernel_end - __kernel_start);
     uint64_t isz = (uint64_t)(__initrd_end - __initrd_start);
+    /* 内核以 gzip 内嵌（原始 Image 35 MB 会顶穿 vbmeta 偏移，LK 直接判无效） */
+    long kdl = gunzip((void *)KERNEL_LOAD, (unsigned long)INITRD_OFF,
+                      RUNTIME(__kernel_start), ksz, wdt_kick);
+    if (kdl <= 0) {
+        tm_log("S0 gunzip FAIL\n");
+        for (;;) { wdt_kick(); delay_ms(2000); }
+    }
+    ksz = (uint64_t)kdl;
 
     wdt_kick();
     tm_init();
@@ -133,7 +141,6 @@ void shim_main(uint64_t dtb, uint64_t el)
     uint64_t kernel_dst = KERNEL_LOAD;
     uint64_t initrd_dst = INITRD_LOAD;
     uint64_t fdt_dst    = FDT_LOAD;
-    mem_copy((uint8_t *)kernel_dst, k, ksz);
     mem_copy((uint8_t *)initrd_dst, ird, isz);
 
     /* 3. 复制并修补 FDT（放在 initrd 之后） */

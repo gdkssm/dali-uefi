@@ -4,7 +4,7 @@
     .global __kernel_start
     .global __kernel_end
 __kernel_start:
-    .incbin "payload/kernel_Image"
+    .incbin "payload/kernel_Image.gz"
 __kernel_end:
 
     .section .initrd, "a", %progbits

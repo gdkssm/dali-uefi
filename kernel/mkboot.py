@@ -42,10 +42,6 @@ def main():
         new_end = PAGE + len(k)
         new_voff = (new_end + PAGE - 1) // PAGE * PAGE
         assert new_voff + vsz < len(b) - 64, '搬到新位置后越界'
-        if new_voff != voff:
-            print('!! 内核超出原 vbmeta 位置，vbmeta 被搬走:',
-                  hex(voff), '->', hex(new_voff),
-                  '(LK 可能判 invalid boot image header)')
 
     if has_avb and PAGE + len(k) + len(rd) <= voff:
         # 内核+ramdisk 塞得下（不碰 vbmeta），布局与原厂一致
@@ -61,6 +57,11 @@ def main():
         open(out, 'wb').write(b)
         print('sha256', hashlib.sha256(bytes(b)).hexdigest(), 'size', len(b))
         return
+
+    if has_avb and new_voff != voff:
+        print('!! 内核超出原 vbmeta 位置，vbmeta 被搬走:',
+              hex(voff), '->', hex(new_voff),
+              '(LK 可能判 invalid boot image header)')
 
     # 内核会盖住旧 vbmeta / hashtree 区，先清掉旧 vbmeta 再写内核
     if has_avb:

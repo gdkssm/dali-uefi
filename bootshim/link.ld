@@ -11,17 +11,14 @@ SECTIONS
 
     .rodata : ALIGN(8) { *(.rodata*) }
 
-    /* 内核放在 2 MiB 对齐处；LK 跳到镜像基址执行我们的代码 */
-    .kernel : ALIGN(0x200000) {
+    /* 内核以 gzip 内嵌，只在镜像里占位，解压目标由 shim 决定（0x90000000），
+     * 所以这里不需要 2 MiB 对齐，也不必为内核预留清零区 —— 越紧凑越好，
+     * 整个镜像必须 < 0x1088000 才能保住 boot_b 的 vbmeta 原位。 */
+    .kernel : ALIGN(0x1000) {
         __kernel_start = .;
         KEEP(*(.kernel))
         __kernel_end = .;
     }
-
-    /* 内核启动会清零 [base+0x200000, base+0x200000+image_size)，
-     * 因此 initrd 必须落在这之后再往后留一点，原地使用、不做拷贝。 */
-    . = ALIGN(0x200000);
-    . += 0x400000;
 
     .initrd : ALIGN(0x1000) {
         __initrd_start = .;
