@@ -1,15 +1,38 @@
 #!/bin/busybox sh
-export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+# 主线内核最小 init：只负责证明内核跑到用户态，并把内核日志留在持久通道里。
+export PATH=/bin:/sbin:/usr/bin
+
 busybox mount -t proc proc /proc 2>/dev/null
 busybox mount -t sysfs sys /sys 2>/dev/null
+busybox mkdir -p /dev
 busybox mount -t devtmpfs dev /dev 2>/dev/null
-[ -c /dev/kmsg ] || busybox mknod /dev/kmsg c 1 11
-log() { busybox echo "DALI-ML: $*" > /dev/kmsg; }
-log "init pid=$$ $(busybox cat /proc/version)"
-log "cmdline $(busybox cat /proc/cmdline)"
-log "ufs nodes: $(busybox ls -d /sys/bus/platform/devices/*ufs* 2>/dev/null | busybox tr '\n' ' ')"
-log "dev: $(busybox ls /dev 2>/dev/null | busybox tr '\n' ' ')"
-busybox dmesg 2>/dev/null | busybox tail -50 | while read -r l; do log "K $l"; done
-busybox sleep 15
+[ -c /dev/kmsg ] || busybox mknod /dev/kmsg c 1 11 2>/dev/null
+
+log() { busybox echo "DALI-ML: $*" > /dev/kmsg 2>/dev/null; }
+
+log "alive :: $(busybox cat /proc/version)"
+log "cmdline :: $(busybox cat /proc/cmdline)"
+log "devices :: $(busybox ls /dev | busybox tr '\n' ' ')"
+log "ufs :: $(busybox ls -d /sys/bus/platform/devices/*ufs* 2>/dev/null | busybox tr '\n' ' ')"
+
+# pmsg 通道不会被 Android 启动后的 printk 覆盖，回 A 后可用
+#   su -c 'cat /dev/pmsg0'
+# 读出全部内核日志。
+if [ -c /dev/pmsg0 ]; then
+    { busybox echo "=== DALI-PMSG begin ==="
+      busybox cat /proc/cmdline
+      busybox dmesg
+      busybox echo "=== DALI-PMSG end ==="
+    } > /dev/pmsg0 2>/dev/null
+    log "pmsg written"
+else
+    log "no /dev/pmsg0"
+fi
+
+# 留足时间让人观察黑屏时长：能停住说明 init 确实在跑
+busybox sleep 20
+
+# panic 会把当前 dmesg 写进 ramoops record 区（不会被后续 printk 覆盖）
+busybox echo c > /proc/sysrq-trigger 2>/dev/null
+busybox sleep 5
 busybox reboot -f
-while :; do busybox sleep 5; done

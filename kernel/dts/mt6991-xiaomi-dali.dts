@@ -43,6 +43,9 @@
 			reg = <0x0 0xaec00000 0x0 0x410000>;
 			console-size = <0x200000>;
 			record-size = <0x100000>;
+			/* pmsg 通道：Android 启动后的 printk 不会覆盖它，
+			 * B 槽的 init 把 dmesg 写进来，回 A 后可读 /dev/pmsg0 备份 */
+			pmsg-size = <0x10000>;
 		};
 
 		/* mt6991.dtsi 需要此标签；GPU 本阶段不用 */

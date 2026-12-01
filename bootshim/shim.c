@@ -79,7 +79,7 @@ extern void clean_dcache(uint64_t start, uint64_t end);
 extern __attribute__((noreturn)) void jump_kernel_final(uint64_t entry, void *dtb);
 
 /* 由 start.S 调用；返回则复位 */
-#if defined(TEST_JUMP_SMOKE)
+#if defined(TEST_JUMP_SMOKE) || defined(TEST_SELF_REPORT)
 /* P17：跳到桩后把 WDT 重新使能（带 key）并设短超时，然后死等。
  * 硬件自己复位 -> 设备约 15 s 后自动回 Android = 跳跃链路成立。
  * 不需要 PSCI（MTK 走 SMC，hvc 不通）。 */
@@ -113,6 +113,16 @@ void shim_main(uint64_t dtb, uint64_t el)
 
     wdt_kick();
     tm_init();
+#if defined(TEST_SELF_REPORT)
+    /* 只验证 LK 是否真的跳进了 shim：写 ramoops 后硬复位，不复位则说明没跑到这 */
+    tm_log("S0 shim alive el=");
+    tm_hex(el);
+    tm_log(" dtb=");
+    tm_hex(dtb);
+    tm_log("\n");
+    for (int i = 0; i < 5; i++) { wdt_kick(); delay_ms(1000); }
+    smoke_reset();
+#endif
     tm_log("S1 start el=");
     tm_hex(el);
     tm_log(" dtb="); tm_hex(dtb); tm_log(" ksz="); tm_hex(ksz); tm_log(" isz="); tm_hex(isz); tm_log("\n");
