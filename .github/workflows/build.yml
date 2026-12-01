@@ -22,7 +22,9 @@ jobs:
 
       - name: Build payload
         working-directory: bootshim
-        run: make CROSS=aarch64-linux-gnu- EXTRA_CFLAGS="$EXTRA_CFLAGS"
+        run: |
+          : > payload/dtb          # smoke test 占位，真机由主线构建注入
+          make CROSS=aarch64-linux-gnu- EXTRA_CFLAGS="$EXTRA_CFLAGS"
 
       - name: Pack boot_b.img (needs stock template)
         working-directory: bootshim
