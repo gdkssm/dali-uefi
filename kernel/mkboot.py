@@ -21,9 +21,10 @@ PAGE = 4096
 
 
 def main():
-    if len(sys.argv) != 4:
+    if len(sys.argv) not in (4, 5):
         sys.exit(__doc__)
     stock, kern, out = sys.argv[1:4]
+    rd = open(sys.argv[4], 'rb').read() if len(sys.argv) == 5 else b''
 
     b = bytearray(open(stock, 'rb').read())
     k = open(kern, 'rb').read()
@@ -46,14 +47,17 @@ def main():
                   hex(voff), '->', hex(new_voff),
                   '(LK 可能判 invalid boot image header)')
 
-    if has_avb and PAGE + len(k) <= voff:
-        # 内核塞得下（不碰 vbmeta）：只写内核 + 清旧内核尾部残留，布局与原厂一致
+    if has_avb and PAGE + len(k) + len(rd) <= voff:
+        # 内核+ramdisk 塞得下（不碰 vbmeta），布局与原厂一致
         b[PAGE:PAGE + len(k)] = k
-        if len(k) < ks_old:
-            b[PAGE + len(k):PAGE + ks_old] = b'\x00' * (ks_old - len(k))
+        b[PAGE + len(k):PAGE + len(k) + len(rd)] = rd
+        used = PAGE + len(k) + len(rd)
+        end_old = max(used, PAGE + ks_old)
+        b[used:end_old] = b'\x00' * (end_old - used)
         struct.pack_into('<I', b, 8, len(k))
-        print('OK 内核 %d (0x%x) < vbmeta 0x%x，vbmeta 原位不动'
-              % (len(k), PAGE + len(k), voff))
+        struct.pack_into('<I', b, 12, len(rd))
+        print('OK 内核 %d + ramdisk %d (0x%x) < vbmeta 0x%x，vbmeta 原位不动'
+              % (len(k), len(rd), used, voff))
         open(out, 'wb').write(b)
         print('sha256', hashlib.sha256(bytes(b)).hexdigest(), 'size', len(b))
         return

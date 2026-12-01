@@ -1,15 +1,25 @@
 #!/bin/sh
 # 极简 rootfs /init (PID1)
+export PATH=/bin:/sbin
 BB=/bin/busybox
-$BB mount -t proc proc /proc 2>/dev/null
-$BB mount -t sysfs sysfs /sys 2>/dev/null
-$BB mount -t devtmpfs devtmpfs /dev 2>/dev/null
-$BB mount -t tmpfs tmpfs /tmp 2>/dev/null
+K=/dev/kmsg
 
-echo "=== DALI mini rootfs up ==="
-$BB uname -a
-$BB cat /proc/uptime
-$BB cat /proc/mounts
-echo "=== sleeping 20s, then RESTART2 dalip31 ==="
-$BB sleep 20
+$BB mount -t proc proc /proc
+$BB mount -t sysfs sysfs /sys
+$BB mount -t devtmpfs devtmpfs /dev 2>/dev/null || {
+  $BB mount -t tmpfs tmpfs /dev
+  $BB mknod -m 600 /dev/console c 5 1
+  $BB mknod -m 666 /dev/null c 1 3
+}
+
+echo "DALI-MARK: init pid=$$" > $K
+echo "DALI-MARK: mounts=$($BB cat /proc/mounts | $BB tr '\n' '|')" > $K
+echo "DALI-MARK: dev=$($BB ls /dev | $BB tr '\n' ' ')" > $K
+echo "DALI-MARK: sbin=$($BB ls /sbin)" > $K
+echo "DALI-MARK: bye" > $K
+
+$BB sleep 15
+echo "DALI-MARK: rebooting now" > $K
+$BB reboot -f
+echo "DALI-MARK: busybox-reboot-failed" > $K
 exec /sbin/dalireboot
