@@ -44,5 +44,34 @@
 			console-size = <0x200000>;
 			record-size = <0x100000>;
 		};
+
+		/* mt6991.dtsi 需要此标签；GPU 本阶段不用 */
+		gpueb_shared: gpueb-shared@ad000000 {
+			reg = <0x0 0xad000000 0x0 0x100000>;
+			no-map;
+		};
+	};
+
+	/* mt6991.dtsi 引用 &vlp_cksys（UFS/SCP 用的低速时钟） */
+	vlp_cksys: syscon@1c016000 {
+		compatible = "mediatek,mt6991-vlp_cksys", "syscon";
+		reg = <0x0 0x1c016000 0x0 0x1000>;
+		#clock-cells = <1>;
+	};
+};
+
+/* mt6991.dtsi 的 dsi0_out 引用 &panel0_in；dali 暂不启用显示，给个空面板节点 */
+&dsi0 {
+	status = "disabled";
+
+	panel0: panel@0 {
+		compatible = "panel-dsi-cm";
+		reg = <0>;
+
+		port {
+			panel0_in: endpoint {
+				remote-endpoint = <&dsi0_out>;
+			};
+		};
 	};
 };
