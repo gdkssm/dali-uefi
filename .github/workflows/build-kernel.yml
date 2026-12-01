@@ -1,4 +1,4 @@
-name: build-kernel-b (B 槽自编内核)
+name: build-kernel-b
 run-name: build-kernel-b initramfs=${{ inputs.initramfs }}
 
 on:
