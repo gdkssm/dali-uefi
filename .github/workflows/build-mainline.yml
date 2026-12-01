@@ -1,61 +1,87 @@
 name: build-mainline-mt6991
-run-name: mainline (${{ inputs.dtb }})
+run-name: mainline ${{ inputs.dtb }} ${{ inputs.initramfs }}
 
 on:
   workflow_dispatch:
     inputs:
       dtb:
-        description: 'board dts basename under arch/arm64/boot/dts/mediatek'
+        description: 'dts basename under arch/arm64/boot/dts/mediatek'
         required: true
         default: 'mt6991-realme-rmx6688'
-      repo:
-        description: 'upstream source repo'
+      initramfs:
+        description: 'embed our busybox rootfs from kernel/initramfs'
         required: true
-        default: 'https://github.com/liudaoziwa/mainline-mt6991.git'
+        default: 'on'
+        type: choice
+        options: [on, off]
 
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ours
+
       - name: deps
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq clang lld llvm bc bison flex libelf-dev libssl-dev cpio rsync lz4 git
-          clang --version | head -1
+          sudo apt-get install -y -qq clang lld llvm bc bison flex libelf-dev libssl-dev cpio rsync
 
-      - name: clone source
+      - name: clone upstream
         run: |
           for i in 1 2 3; do
-            git clone --depth 1 "${{ inputs.repo }}" src && break
+            git clone --depth 1 https://github.com/liudaoziwa/mainline-mt6991.git src && break
             sleep 10
           done
-          du -sh src
+          ls src/build.sh src/rmx6688.fragment
 
-      - name: patch dtb target
+      - name: initramfs
+        if: inputs.initramfs == 'on'
+        run: |
+          cd ours/kernel/initramfs
+          chmod +x init bin/* 2>/dev/null || true
+          find . -print0 | cpio --null -o -H newc --owner=0:0 2>/dev/null | gzip -9 > /tmp/initramfs.cpio.gz
+          ls -l /tmp/initramfs.cpio.gz
+
+      - name: config
         run: |
           cd src
-          sed -i 's#^DTB=.*#DTB=mediatek/${{ inputs.dtb }}.dtb#' build.sh
-          grep -n '^DTB=' build.sh
-          ls arch/arm64/boot/dts/mediatek/ | grep -c dts
+          export ARCH=arm64
+          cp arch/arm64/configs/defconfig out.config
+          sed -e "s#^CONFIG_ARM64_EMBEDDED_DTB_SOURCE=.*#CONFIG_ARM64_EMBEDDED_DTB_SOURCE=\"arch/arm64/boot/dts/mediatek/${{ inputs.dtb }}.dtb\"#" \
+              -e "s#^CONFIG_CMDLINE=.*#CONFIG_CMDLINE=\"earlycon=uart8250,mmio32,0x16000000 console=tty0 ignore_loglevel no_console_suspend panic=0 nokaslr clk_ignore_unused pd_ignore_unused cma=256M swiotlb=65536 printk.devkmsg=on\"#" \
+              rmx6688.fragment > /tmp/frag.config
+          if [ "${{ inputs.initramfs }}" = "on" ]; then
+            echo "CONFIG_INITRAMFS_SOURCE=\"/tmp/initramfs.cpio.gz\"" >> /tmp/frag.config
+            echo "CONFIG_INITRAMFS_FORCE=y" >> /tmp/frag.config
+          fi
+          grep -E 'EMBEDDED_DTB_SOURCE|CMDLINE=' /tmp/frag.config
+          ./scripts/kconfig/merge_config.sh -m -O . out.config /tmp/frag.config
+          mv out.config .config 2>/dev/null || true
+          make ARCH=arm64 olddefconfig
+          grep -E 'CONFIG_ARM64_EMBEDDED_DTB_SOURCE|CONFIG_INITRAMFS_SOURCE|CONFIG_CMDLINE=' .config
 
       - name: build
         run: |
           cd src
-          chmod +x build.sh
-          ./build.sh
+          export ARCH=arm64
+          make -j$(nproc) Image LLVM=1 2>&1 | tail -40
+          ls -l arch/arm64/boot/Image
 
       - name: check
         run: |
           cd src
-          ls -l out/arch/arm64/boot/Image
-          ls -l out/arch/arm64/boot/dts/mediatek/ || true
-          md5sum out/arch/arm64/boot/Image
+          md5sum arch/arm64/boot/Image
+          du -h arch/arm64/boot/Image
+          python3 - <<'EOF'
+          d=open('arch/arm64/boot/Image','rb').read(64)
+          print('head', d[:8].hex(), 'text_off', int.from_bytes(d[8:16],'little'))
+          EOF
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mainline-${{ inputs.dtb }}
-          path: |
-            src/out/arch/arm64/boot/Image
-            src/out/arch/arm64/boot/dts/mediatek/*.dtb
+          name: mainline-Image-${{ inputs.dtb }}-${{ inputs.initramfs }}
+          path: src/arch/arm64/boot/Image
           if-no-files-found: error
