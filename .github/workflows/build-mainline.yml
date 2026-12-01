@@ -1,0 +1,61 @@
+name: build-mainline-mt6991
+run-name: mainline (${{ inputs.dtb }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      dtb:
+        description: 'board dts basename under arch/arm64/boot/dts/mediatek'
+        required: true
+        default: 'mt6991-realme-rmx6688'
+      repo:
+        description: 'upstream source repo'
+        required: true
+        default: 'https://github.com/liudaoziwa/mainline-mt6991.git'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm bc bison flex libelf-dev libssl-dev cpio rsync lz4 git
+          clang --version | head -1
+
+      - name: clone source
+        run: |
+          for i in 1 2 3; do
+            git clone --depth 1 "${{ inputs.repo }}" src && break
+            sleep 10
+          done
+          du -sh src
+
+      - name: patch dtb target
+        run: |
+          cd src
+          sed -i 's#^DTB=.*#DTB=mediatek/${{ inputs.dtb }}.dtb#' build.sh
+          grep -n '^DTB=' build.sh
+          ls arch/arm64/boot/dts/mediatek/ | grep -c dts
+
+      - name: build
+        run: |
+          cd src
+          chmod +x build.sh
+          ./build.sh
+
+      - name: check
+        run: |
+          cd src
+          ls -l out/arch/arm64/boot/Image
+          ls -l out/arch/arm64/boot/dts/mediatek/ || true
+          md5sum out/arch/arm64/boot/Image
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mainline-${{ inputs.dtb }}
+          path: |
+            src/out/arch/arm64/boot/Image
+            src/out/arch/arm64/boot/dts/mediatek/*.dtb
+          if-no-files-found: error
