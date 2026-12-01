@@ -1,5 +1,5 @@
 name: build-kernel-b (B 槽自编内核)
-run-name: build-kernel-b${{ inputs.initramfs == 'on' && ' [initramfs]' || '' }} ${{ github.sha }}
+run-name: b-${{ inputs.initramfs }}
 
 on:
   workflow_dispatch:
