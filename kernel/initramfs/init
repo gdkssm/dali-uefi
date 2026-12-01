@@ -1,0 +1,15 @@
+#!/bin/sh
+# 极简 rootfs /init (PID1)
+BB=/bin/busybox
+$BB mount -t proc proc /proc 2>/dev/null
+$BB mount -t sysfs sysfs /sys 2>/dev/null
+$BB mount -t devtmpfs devtmpfs /dev 2>/dev/null
+$BB mount -t tmpfs tmpfs /tmp 2>/dev/null
+
+echo "=== DALI mini rootfs up ==="
+$BB uname -a
+$BB cat /proc/uptime
+$BB cat /proc/mounts
+echo "=== sleeping 20s, then RESTART2 dalip31 ==="
+$BB sleep 20
+exec /sbin/dalireboot

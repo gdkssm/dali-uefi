@@ -127,12 +127,12 @@ jobs:
             sudo apt-get install -y -qq gcc-aarch64-linux-gnu >/dev/null
             # 打补丁: 忽略 LK 传入的外部 initrd (Android ramdisk)，否则内建 initramfs 被覆盖
             python3 "$GITHUB_WORKSPACE/kernel/ignore_ext_initrd.py" "$HOME/k/common"
-            mkdir -p "$GITHUB_WORKSPACE/kernel/initramfs"
+            mkdir -p "$GITHUB_WORKSPACE/kernel/initramfs/sbin" "$GITHUB_WORKSPACE/kernel/initramfs/bin"
             aarch64-linux-gnu-gcc -static -Os -nostdlib -ffreestanding -fno-stack-protector \
-              -fno-pic -no-pie -o "$GITHUB_WORKSPACE/kernel/initramfs/init" \
+              -fno-pic -no-pie -o "$GITHUB_WORKSPACE/kernel/initramfs/sbin/dalireboot" \
               "$GITHUB_WORKSPACE/kernel/initramfs-src/init.c"
-            ls -l "$GITHUB_WORKSPACE/kernel/initramfs/init"
-            chmod +x "$GITHUB_WORKSPACE/kernel/initramfs/init"
+            chmod +x "$GITHUB_WORKSPACE/kernel/initramfs/sbin/dalireboot" "$GITHUB_WORKSPACE/kernel/initramfs/init" "$GITHUB_WORKSPACE/kernel/initramfs/bin/busybox"
+            ls -l "$GITHUB_WORKSPACE/kernel/initramfs/sbin/dalireboot" && du -sh "$GITHUB_WORKSPACE/kernel/initramfs"
             echo "CONFIG_INITRAMFS_SOURCE=\"$GITHUB_WORKSPACE/kernel/initramfs\"" >> "$DEFCONFIG"
             grep -q '^CONFIG_INITRAMFS_COMPRESSION_GZIP=' "$DEFCONFIG" \
               || echo 'CONFIG_INITRAMFS_COMPRESSION_GZIP=y' >> "$DEFCONFIG"
