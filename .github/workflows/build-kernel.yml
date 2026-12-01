@@ -1,5 +1,5 @@
 name: build-kernel-b (B 槽自编内核)
-run-name: b-${{ inputs.initramfs }}
+run-name: build-kernel-b initramfs=${{ inputs.initramfs }}
 
 on:
   workflow_dispatch:
