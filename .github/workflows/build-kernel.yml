@@ -96,6 +96,16 @@ jobs:
             || { echo "::error::sched.h 未见 SYSVIPC kABI padding 改动"; exit 1; }
           echo "✅ sysvipc kABI patch 已生效"
 
+          # ── 1.5) 绕开 LK 注入的 initcall 黑名单 (ufshcd_core_init) ──
+          # LK 的 bootconfig 会带 kernel.initcall_blacklist=ufshcd_core_init,
+          # 导致 UFS 核心 initcall 被跳过、16810000.ufshci 永不 probe。
+          # 黑名单按 initcall 函数名做字符串匹配, 改名即可绕过。
+          for f in drivers/ufs/core/ufshcd.c drivers/ufs/core/ufs_bsg.c; do
+            [ -f "$f" ] && sed -i 's/\bufshcd_core_init\b/ufshcd_core_init_dali/g' "$f"
+          done
+          grep -rn 'ufshcd_core_init_dali' drivers/ufs/core/ | head -5
+          echo "✅ ufshcd_core_init 已改名 (绕过 initcall 黑名单)"
+
           # ── 2) 直接改 gki_defconfig (配合下面禁用 check_defconfig) ──
           # 关键: GKI 开着 CONFIG_TRIM_UNUSED_KSYMS, 未在 whitelist 里的导出会被剪掉
           # (现象: 符号确实定义了, 但模块 insmod 报 Unknown symbol)。
