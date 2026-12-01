@@ -80,7 +80,7 @@ jobs:
         run: |
           cd src
           export ARCH=arm64
-          make -j$(nproc) dtbs LLVM=1 2>&1 | tail -10
+          make -j$(nproc) dtbs LLVM=1 2>&1
           ls -l arch/arm64/boot/dts/mediatek/${{ inputs.dtb }}.dtb
           make -j$(nproc) Image LLVM=1 2>&1 | tail -40
           ls -l arch/arm64/boot/Image
