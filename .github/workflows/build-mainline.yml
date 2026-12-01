@@ -73,7 +73,6 @@ jobs:
           fi
           grep -E 'EMBEDDED_DTB_SOURCE|CMDLINE=' /tmp/frag.config
           bash scripts/kconfig/merge_config.sh -m -O . out.config /tmp/frag.config
-          mv out.config .config 2>/dev/null || true
           make ARCH=arm64 olddefconfig
           grep -E 'CONFIG_ARM64_EMBEDDED_DTB_SOURCE|CONFIG_INITRAMFS_SOURCE|CONFIG_CMDLINE=' .config
 
@@ -81,6 +80,8 @@ jobs:
         run: |
           cd src
           export ARCH=arm64
+          make -j$(nproc) dtbs LLVM=1 2>&1 | tail -10
+          ls -l arch/arm64/boot/dts/mediatek/${{ inputs.dtb }}.dtb
           make -j$(nproc) Image LLVM=1 2>&1 | tail -40
           ls -l arch/arm64/boot/Image
 
