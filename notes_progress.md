@@ -33,3 +33,9 @@
 - 结论：LK 跳转到载荷、代码在 EL1 执行、喂狗生效，三条全通
 - 偏差：预期 130 s 实测 ~100 s → delay 用 cntfrq 假设偏大，P1 改读 CNTFRQ_EL0
 - 现在 misc 已回 `_a`，B 槽 prio=0/unbootable，下次实验需重新刷 misc
+
+## 2026-12-01 p58（绕过 ufshcd_core_init 黑名单）
+- run 9（`ce50cae`，ufshcd_core_init → ufshcd_core_init_dali）**构建成功**。
+- 产物 `images/boot_b_p58.img.xz` → md5 `59817394c3f40c8f30f1c765d87a905d`；以内核 gzip 15,507,867 B 塞进 p35 模板，vbmeta 仍在 `0x1088000` 原位。
+- 自检全过：vermagic 对齐 stock、改名符号在、UTS 非 1970、无内建 initramfs（与 p35 同配置）。
+- 待办：刷 `boot_b_p58` + `misc_b_try1` → 重启 → 读 pstore `DALI-MARK`，看 `16810000.ufshci` 有无 driver。

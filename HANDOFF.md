@@ -22,7 +22,14 @@ Redmi K80 Ultra（dali / mt6991 / MT6991，Android 17，KSU root），B 槽（`b
 - 模块加载：多遍 + 依赖顺序后，UFS/ISE 全套 .ko 全部 insmod 成功（`mtk-ise-mailbox` 提供 `ise_mailbox_request` 是早期卡点）。
 - `mpbe_ufs_transfer_trace`、`ufs_mtk_rpmb_get_raw_dev` 的 Unknown symbol 只是加载中间态打印，最终成功。
 - **真正卡点**：dmesg 有 `initcall ufshcd_core_init blacklisted`（LK 通过 bootconfig 注入 `kernel.initcall_blacklist`，cmdline 里看不到）。UFS 核心 initcall 被跳过 → `16810000.ufshci` 永远无 driver，`/dev/block` 空。`16800000.ufsphy` 已正常绑定 `ufs_mtk_phy`。
-- 对策（已提交、构建中）：CI 里把 `drivers/ufs/core/ufshcd.c` 的 `ufshcd_core_init` 改名为 `ufshcd_core_init_dali`，绕过按名字匹配的黑名单。commit `ce50cae`，触发于 12:35，`initramfs=on`。
+- 对策（已提交、已构建）：CI 里把 `drivers/ufs/core/ufshcd.c` 的 `ufshcd_core_init` 改名为 `ufshcd_core_init_dali`，绕过按名字匹配的黑名单。commit `ce50cae`，run 9 于 12:09 触发。
+
+## p58（2026-12-01，镜像已入库，待刷写）
+- run 9 = `ce50cae` 构建 **success**（12:09 触发，约 45 min）。
+- `images/boot_b_p58.img.xz`，xz 解压后 md5 `59817394c3f40c8f30f1c765d87a905d`。
+- 做法：以 p35 为模板 + 新内核 gzip（15,507,867 B，仍 < vbmeta `0x1088000`）；vbmeta/hashtree/footer 与 p35 逐字节相同，原位未搬。
+- 自检：vermagic `6.6.118-android15-8-gf72a02f47f4b-abogki551678766-4k`；内核内 `ufshcd_core_init_dali` 在；UTS 不是 1970；无内建 initramfs（与 p35 配置一致，仍走 `init_boot_b` 的 p57 rootfs）。
+- 未做：刷写（等用户同意）、真机验证。
 
 ## 仓库 / CI
 - `https://github.com/yo-www/dali-k80-uefi`（私有），本地 `/var/minis/workspace/dali-k80-uefi/src/repo`。
@@ -47,7 +54,7 @@ android-shizuku-cli exec "su -c 'cd /data/data/com.openminis.app/files/minis-glo
 镜像须先放到宿主 `/data/data/com.openminis.app/files/minis-global/shared/tmp/`（PRoot 内的 `/var/minis` root 侧不可见）。
 
 ## 下一步
-1. 等 `ce50cae` 构建完，取 Image，重打 `boot_b`（p58），配合当前 init_boot rootfs 测 UFS 能否 probe。
+1. ~~等 `ce50cae` 构建完~~ → **已完成，p58 镜像见上**。剩：用户同意后刷 `boot_b_p58` + `misc_b_try1`，重启读 `DALI-MARK`，确认 `16810000.ufshci` 是否绑定 driver。
 2. 若仍未绑定：查 phy link 是否成功（`ufs_mtk_phy` 已绑定，看 phy power_on 是否报错）、clock/power-domain 是否因最小 rootfs 缺失而未就绪。
 3. UFS 通了以后：解析 GPT / 挂 `super`（dynamic partitions，需 dm-linear）或读 `userdata`。
 

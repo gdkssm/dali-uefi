@@ -4,7 +4,8 @@
 
 | 文件 | md5（原镜像） | 分区 | 说明 |
 |---|---|---|---|
-| `boot_b_p35.img.xz` | `060fe15f256fe9a5938e5324750489d7` | boot_b | 自编 gzip 内核（无内建 initramfs），当前在用 |
+| `boot_b_p35.img.xz` | `060fe15f256fe9a5938e5324750489d7` | boot_b | 自编 gzip 内核（无内建 initramfs），上一版在用 |
+| `boot_b_p58.img.xz` | `59817394c3f40c8f30f1c765d87a905d` | boot_b | run 9 (`ce50cae`)：`ufshcd_core_init` 改名绕黑名单；待刷写验证 UFS probe |
 | `init_boot_b_orig.img.xz` | `120e7d3e1ca84348531ad015dbe1c71a` | init_boot_b | 原厂，回滚用 |
 | `init_boot_b_p37.img.xz` | `844355cdd6a61255ed9e49e1a7387492` | init_boot_b | 首个跑通 busybox rootfs 的版本 |
 | `init_boot_b_p50.img.xz` | `ba98c8c8e1a8e1fd225abd6bd60f82af` | init_boot_b | depmod 顺序加载模块 |
