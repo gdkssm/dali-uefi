@@ -37,6 +37,13 @@ jobs:
           done
           ls src/build.sh src/rmx6688.fragment
 
+      - name: install dali dts
+        run: |
+          cp ours/kernel/dts/*.dts src/arch/arm64/boot/dts/mediatek/
+          cd src/arch/arm64/boot/dts/mediatek
+          sed -i 's#^\(dtb-\$(CONFIG_ARCH_MEDIATEK)\) += mt6991-realme-rmx6688.dtb#\1 += mt6991-realme-rmx6688.dtb mt6991-xiaomi-dali.dtb#' Makefile
+          grep -n 'mt6991' Makefile | head
+
       - name: initramfs
         if: inputs.initramfs == 'on'
         run: |
@@ -58,7 +65,7 @@ jobs:
             echo "CONFIG_INITRAMFS_FORCE=y" >> /tmp/frag.config
           fi
           grep -E 'EMBEDDED_DTB_SOURCE|CMDLINE=' /tmp/frag.config
-          ./scripts/kconfig/merge_config.sh -m -O . out.config /tmp/frag.config
+          bash scripts/kconfig/merge_config.sh -m -O . out.config /tmp/frag.config
           mv out.config .config 2>/dev/null || true
           make ARCH=arm64 olddefconfig
           grep -E 'CONFIG_ARM64_EMBEDDED_DTB_SOURCE|CONFIG_INITRAMFS_SOURCE|CONFIG_CMDLINE=' .config

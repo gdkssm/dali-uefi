@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/*
+ * Xiaomi Redmi K80 Ultra (dali) -- MT6991 (Dimensity 9400+), 16 GB LPDDR5X.
+ *
+ * 只描述启动到用户态所必需的东西：
+ *   - SoC 级 mt6991.dtsi（含 UFS host、topckgen、ufscfg_ao、uart0）
+ *   - memory：先只声明 8 GB，避开 DDR 顶部由 ATF/TEE 占用的区域
+ *   - 无显示、无 PMIC、无 reserved-memory 固定保留（dali 的 vendor DT 里
+ *     也没有静态 no-map 区）
+ *
+ * 早期日志通道是 pstore/ramoops：重启回 Android 后读
+ * /sys/fs/pstore/console-ramoops-0。
+ */
+
+/dts-v1/;
+
+#include "mt6991.dtsi"
+
+/ {
+	model = "Xiaomi Redmi K80 Ultra (dali)";
+	compatible = "xiaomi,dali", "mediatek,mt6991";
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+	};
+
+	memory@80000000 {
+		device_type = "memory";
+		/* 8 GB: 0x80000000 - 0x280000000 */
+		reg = <0x0 0x80000000 0x2 0x00000000>;
+	};
+};
