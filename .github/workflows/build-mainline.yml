@@ -46,6 +46,14 @@ jobs:
           sed -i 's#^\(dtb-\$(CONFIG_ARCH_MEDIATEK)\) += mt6991-realme-rmx6688.dtb#\1 += mt6991-realme-rmx6688.dtb mt6991-xiaomi-dali.dtb#' Makefile
           grep -n 'mt6991' Makefile | head
 
+      - name: force embedded dtb
+        run: |
+          cd src
+          H=arch/arm64/kernel/head.S
+          echo '--- 原始 ---'; grep -n 'x21' $H | head
+          sed -i -E 's/^(\s*)mov\s+x21,\s*x0/\1mov\tx21, xzr/' $H
+          echo '--- patch 后 ---'; grep -n 'x21' $H | head
+
       - name: initramfs
         if: inputs.initramfs == 'on'
         run: |
