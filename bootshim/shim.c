@@ -17,6 +17,7 @@
 
 extern const uint8_t __kernel_start[], __kernel_end[];
 extern const uint8_t __initrd_start[], __initrd_end[];
+extern const uint8_t __dtb_start[], __dtb_end[];
 uintptr_t __slide __attribute__((section(".data"))) = 0;  /* start.S 写入 */
 
 #define RUNTIME(p) ((const uint8_t *)((uintptr_t)(p) + __slide))
@@ -108,7 +109,15 @@ void shim_main(uint64_t dtb, uint64_t el)
     tm_hex(el);
     tm_log(" dtb="); tm_hex(dtb); tm_log(" ksz="); tm_hex(ksz); tm_log(" isz="); tm_hex(isz); tm_log("\n");
 
-    /* 1. 校验 DTB */
+    /* 1. 校验 DTB：优先用我们内嵌的 dali DTB（LK 传的厂商 DT 配不了主线内核） */
+    const uint8_t *edtb = RUNTIME(__dtb_start);
+    uint32_t elen = (uint32_t)(__dtb_end - __dtb_start);
+    if (elen > 0x100 && fdt_ok((const void *)edtb)) {
+        dtb = (uint64_t)edtb;
+        tm_log("S1 use embedded dtb len=");
+        tm_hex(elen);
+        tm_log("\n");
+    }
     if (!dtb || !fdt_ok((const void *)dtb)) {
         tm_log("S1 DTB_INVALID\n");
         /* 无有效 DTB：按 EL 编码驻留后复位，便于观测 */
@@ -138,7 +147,9 @@ void shim_main(uint64_t dtb, uint64_t el)
     /* 5. 设 bootargs：禁 KASLR；panic=10 作为"内核是否跑起来"的探针——
      * 只要进到 panic 就会 10 s 后自动重启；不重启即说明卡在入口之前。 */
     fdt_set_str(f, "/chosen", "bootargs",
-                "nokaslr maxcpus=1 ignore_loglevel keep_bootcon panic=10");
+                "nokaslr maxcpus=1 ignore_loglevel keep_bootcon panic=10 "
+                "earlycon ramoops.mem_address=0xaec00000 ramoops.mem_size=0x410000 "
+                "ramoops.console_size=0x200000 ramoops.record_size=0x100000");
     tm_log("S3 chosen ok\n");
 
     /* 6. 刷 cache 到 PoC，再关 MMU/cache 跳转 */

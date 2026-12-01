@@ -60,8 +60,13 @@ jobs:
           export ARCH=arm64
           cp arch/arm64/configs/defconfig out.config
           sed -e "s#^CONFIG_ARM64_EMBEDDED_DTB_SOURCE=.*#CONFIG_ARM64_EMBEDDED_DTB_SOURCE=\"arch/arm64/boot/dts/mediatek/${{ inputs.dtb }}.dtb\"#" \
-              -e "s#^CONFIG_CMDLINE=.*#CONFIG_CMDLINE=\"earlycon=uart8250,mmio32,0x16000000 console=tty0 ignore_loglevel no_console_suspend panic=0 nokaslr clk_ignore_unused pd_ignore_unused cma=256M swiotlb=65536 printk.devkmsg=on\"#" \
+              -e "s#^CONFIG_CMDLINE=.*#CONFIG_CMDLINE=\"earlycon=uart8250,mmio32,0x16000000 console=tty0 ignore_loglevel no_console_suspend panic=0 nokaslr clk_ignore_unused pd_ignore_unused cma=256M swiotlb=65536 printk.devkmsg=on ramoops.mem_address=0xaec00000 ramoops.mem_size=0x410000 ramoops.console_size=0x200000 ramoops.record_size=0x100000\"#" \
               rmx6688.fragment > /tmp/frag.config
+          echo "CONFIG_CMDLINE_BOOL=y" >> /tmp/frag.config
+          echo "CONFIG_CMDLINE_OVERRIDE=y" >> /tmp/frag.config
+          echo "CONFIG_PSTORE=y" >> /tmp/frag.config
+          echo "CONFIG_PSTORE_RAM=y" >> /tmp/frag.config
+          echo "CONFIG_PSTORE_CONSOLE=y" >> /tmp/frag.config
           if [ "${{ inputs.initramfs }}" = "on" ]; then
             echo "CONFIG_INITRAMFS_SOURCE=\"/tmp/initramfs.cpio.gz\"" >> /tmp/frag.config
             echo "CONFIG_INITRAMFS_FORCE=y" >> /tmp/frag.config

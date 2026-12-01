@@ -31,4 +31,18 @@
 		/* 8 GB: 0x80000000 - 0x280000000 */
 		reg = <0x0 0x80000000 0x2 0x00000000>;
 	};
+
+	/* vendor DT 的 mtdoops_pmsg@aec00000，作为 pstore 日志区 */
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		ramoops@aec00000 {
+			compatible = "ramoops";
+			reg = <0x0 0xaec00000 0x0 0x410000>;
+			console-size = <0x200000>;
+			record-size = <0x100000>;
+		};
+	};
 };
