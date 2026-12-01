@@ -11,9 +11,9 @@ on:
       initramfs:
         description: 'embed our busybox rootfs from kernel/initramfs'
         required: true
-        default: 'on'
+        default: "on"
         type: choice
-        options: [on, off]
+        options: ["on", "off"]
 
 jobs:
   build:
