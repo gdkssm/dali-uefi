@@ -27,7 +27,7 @@ jobs:
       - name: deps
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq clang lld llvm bc bison flex libelf-dev libssl-dev cpio rsync
+          sudo apt-get install -y -qq clang lld llvm bc bison flex libelf-dev libssl-dev cpio rsync ccache
 
       - name: clone upstream
         run: |
@@ -78,6 +78,8 @@ jobs:
               rmx6688.fragment > /tmp/frag.config
           echo "CONFIG_CMDLINE_BOOL=y" >> /tmp/frag.config
           echo "CONFIG_CMDLINE_FROM_BOOTLOADER=y" >> /tmp/frag.config
+          echo "CONFIG_DEBUG_INFO_NONE=y" >> /tmp/frag.config
+          echo "CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y" >> /tmp/frag.config
           echo "CONFIG_PSTORE=y" >> /tmp/frag.config
           echo "CONFIG_PSTORE_RAM=y" >> /tmp/frag.config
           echo "CONFIG_PSTORE_CONSOLE=y" >> /tmp/frag.config
@@ -101,13 +103,29 @@ jobs:
           grep -E '^CONFIG_ARM64_EMBEDDED_DTB=|^CONFIG_ARM64_EMBEDDED_DTB_SOURCE=' .config
           grep -E '^CONFIG_CMDLINE_FORCE=' .config || echo 'CMDLINE_FORCE 未设置（用 bootloader/dts 的 cmdline）'
 
+      - name: ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ inputs.dtb }}-${{ inputs.initramfs }}-${{ hashFiles('ours/kernel/rmx6688.fragment', 'ours/.github/workflows/build-mainline.yml') }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ inputs.dtb }}-${{ inputs.initramfs }}-${{ hashFiles('ours/kernel/rmx6688.fragment', 'ours/.github/workflows/build-mainline.yml') }}-
+            ccache-${{ inputs.dtb }}-${{ inputs.initramfs }}-
+            ccache-
+
       - name: build
         run: |
           cd src
           export ARCH=arm64
-          make -j$(nproc) dtbs LLVM=1 2>&1
+          export CCACHE_DIR=$HOME/.ccache
+          export CCACHE_MAXSIZE=3G
+          export CCACHE_COMPRESS=1
+          export CCACHE_SLOPPINESS=time_macros,include_file_ctime,include_file_mtime
+          # 只编这一块板子的 dtb（make dtbs 会把 mediatek 全部 dtb 编一遍）
+          make -j$(nproc) arch/arm64/boot/dts/mediatek/${{ inputs.dtb }}.dtb LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" 2>&1 | tail -20
           ls -l arch/arm64/boot/dts/mediatek/${{ inputs.dtb }}.dtb
-          make -j$(nproc) Image LLVM=1 2>&1 | tail -40
+          make -j$(nproc) Image LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" 2>&1 | tail -40
+          ccache -s | head -12
           ls -l arch/arm64/boot/Image
 
       - name: check
