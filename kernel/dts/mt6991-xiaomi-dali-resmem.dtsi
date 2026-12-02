@@ -1,0 +1,207 @@
+/* 自动生成：本机 /proc/device-tree/reserved-memory 全量保留区。
+ * 内嵌 DTB 会整棵替换 LK 的树，这些区域必须自己声明，
+ * 否则 Linux 会把这些内存（TEE/基带/SCP/显示）当空闲分掉。 */
+			aee-debug-kinfo {
+				reg = <0x0 0x88080000 0x0 0x10000>;
+				compatible = "mediatek,aee_debug_kinfo";
+			};
+			minirdump {
+				reg = <0x0 0x88090000 0x0 0x10000>;
+				compatible = "mediatek,minirdump";
+			};
+			crypto-hw {
+				reg = <0x0 0x88410000 0x0 0x10000>;
+				compatible = "mediatek,crypto_hw";
+			};
+			BL31-reserved {
+				reg = <0x0 0x88800000 0x0 0x200000>;
+				compatible = "mediatek,BL31-reserved";
+			};
+			debug-met-res-ram {
+				reg = <0x0 0x8bc00000 0x0 0xc00000>;
+				compatible = "mediatek,debug_met_res-ram";
+			};
+			apu-sapu-apurvgzctrlshm {
+				reg = <0x0 0x8c800000 0x0 0x200000>;
+				compatible = "mediatek,apu_sapu_apurvgzctrlshm";
+			};
+			apu-apusys-rv-secure {
+				reg = <0x0 0x8ca00000 0x0 0x600000>;
+				compatible = "mediatek,apu_apusys-rv_secure";
+			};
+			reserve-memory-scp-share {
+				reg = <0x0 0x8d000000 0x0 0x14a0000>;
+				compatible = "mediatek,reserve-memory-scp_share";
+			};
+			apu-apusys-rv-aee-coredump {
+				reg = <0x0 0x8e730000 0x0 0x2d0000>;
+				compatible = "mediatek,apu_apusys-rv_aee-coredump";
+			};
+			apu-sdsp-mvpugzshmdata {
+				reg = <0x0 0x8ea00000 0x0 0x400000>;
+				compatible = "mediatek,apu_sdsp_mvpugzshmdata";
+			};
+			apu-sdsp-mvpugzshmalgo {
+				reg = <0x0 0x8ee00000 0x0 0x200000>;
+				compatible = "mediatek,apu_sdsp_mvpugzshmalgo";
+			};
+			scp-aov-reserved {
+				reg = <0x0 0x8f000000 0x0 0x1000000>;
+				compatible = "mediatek,scp_aov_reserved";
+			};
+			sspm-ap-shared {
+				reg = <0x0 0x90370000 0x0 0x110000>;
+				compatible = "mediatek,sspm_ap-shared";
+			};
+			SSPM-reserved {
+				reg = <0x0 0x90480000 0x0 0x280000>;
+				compatible = "mediatek,SSPM-reserved";
+			};
+			pstore {
+				reg = <0x0 0xaec00000 0x0 0x410000>;
+				compatible = "mediatek,pstore";
+			};
+			SCP-reserved {
+				reg = <0x0 0xb8000000 0x0 0x1160000>;
+				compatible = "mediatek,SCP-reserved";
+			};
+			me-vcp-reserved {
+				reg = <0x0 0xbd200000 0x0 0xe00000>;
+				compatible = "mediatek,me_vcp_reserved";
+			};
+			aee-lk {
+				reg = <0x0 0xbe000000 0x0 0x800000>;
+				compatible = "mediatek,aee_lk";
+			};
+			tee-secmem {
+				reg = <0x0 0xbf400000 0x0 0x500000>;
+				compatible = "mediatek,tee-secmem";
+			};
+			MCUPM-reserved {
+				reg = <0x0 0xbfae0000 0x0 0x120000>;
+				compatible = "mediatek,MCUPM-reserved";
+			};
+			atf-log-reserved {
+				reg = <0x0 0xbfc00000 0x0 0x200000>;
+				compatible = "mediatek,atf-log-reserved";
+			};
+			ccci-tag-mem {
+				reg = <0x0 0xbffe0000 0x0 0x10000>;
+				compatible = "mediatek,ccci_tag_mem";
+			};
+			emi-mbist-buf {
+				reg = <0x0 0xbfff0000 0x0 0x10000>;
+				compatible = "mediatek,emi_mbist_buf";
+			};
+			mm-ccu-reserved {
+				reg = <0x0 0xc0000000 0x0 0x200000>;
+				compatible = "mediatek,mm_ccu_reserved";
+			};
+			shared-dma-pool-wifi-tx-cma-reserve-memory-cma {
+				reg = <0x0 0xdf000000 0x0 0x5400000>;
+				compatible = "shared-dma-pool";
+			};
+			consys-wifi-emi {
+				reg = <0x0 0xe5000000 0x0 0xc00000>;
+				compatible = "mediatek,consys_wifi_emi";
+			};
+			consys-emi {
+				reg = <0x0 0xe5c00000 0x0 0xa00000>;
+				compatible = "mediatek,consys_emi";
+			};
+			shared-dma-pool-wifi-misc-reserve-memory-dma {
+				reg = <0x0 0xe6600000 0x0 0xa0000>;
+				compatible = "shared-dma-pool";
+			};
+			shared-dma-pool-wifi-reserve-memory-dma {
+				reg = <0x0 0xe66a0000 0x0 0x1900000>;
+				compatible = "shared-dma-pool";
+			};
+			adsp-image-reserved {
+				reg = <0x0 0xe8000000 0x0 0x1d30000>;
+				compatible = "mediatek,adsp_image_reserved";
+			};
+			ap-md-c-smem {
+				reg = <0x0 0xea000000 0x0 0x2160000>;
+				compatible = "mediatek,ap_md_c_smem";
+			};
+			ap-md-nc-smem {
+				reg = <0x0 0xee000000 0x0 0x140000>;
+				compatible = "mediatek,ap_md_nc_smem";
+			};
+			platform-debug-slbc-shared {
+				reg = <0x0 0xef7c0000 0x0 0x40000>;
+				compatible = "mediatek,platform-debug_slbc_shared";
+			};
+			platform-debug-dfdsoc-dump {
+				reg = <0x0 0xef800000 0x0 0xa00000>;
+				compatible = "mediatek,platform-debug_dfdsoc_dump";
+			};
+			tee-shm {
+				reg = <0x0 0xf0200000 0x0 0x400000>;
+				compatible = "mediatek,tee-shm";
+			};
+			tee-reserved {
+				reg = <0x0 0xf0600000 0x0 0xc000000>;
+				compatible = "mediatek,tee-reserved";
+			};
+			me-GPUmputab-PMA {
+				reg = <0x0 0xfc600000 0x0 0x200000>;
+				compatible = "mediatek,me_GPUmputab_PMA";
+			};
+			me-GPUEB-SHARED {
+				reg = <0x0 0xfc810000 0x0 0x180000>;
+				compatible = "mediatek,me_GPUEB_SHARED";
+			};
+			framebuffer {
+				reg = <0x0 0xfc990000 0x0 0x3660000>;
+				compatible = "mediatek,framebuffer";
+			};
+			adsp-shared-reserved {
+				reg = <0x1 0x66000000 0x0 0xc30000>;
+				compatible = "mediatek,adsp_shared_reserved";
+			};
+			md-mem-usage {
+				reg = <0x1 0xe0000000 0x0 0x24f0000>;
+				compatible = "mediatek,md_mem_usage";
+			};
+			md-mem-usage {
+				reg = <0x1 0xe3000000 0x0 0x150000>;
+				compatible = "mediatek,md_mem_usage";
+			};
+			md-mem-usage {
+				reg = <0x1 0xe4000000 0x0 0x6420000>;
+				compatible = "mediatek,md_mem_usage";
+			};
+			md-mem-usage {
+				reg = <0x1 0xea500000 0x0 0x4f0000>;
+				compatible = "mediatek,md_mem_usage";
+			};
+			md-mem-usage {
+				reg = <0x1 0xfd700000 0x0 0x900000>;
+				compatible = "mediatek,md_mem_usage";
+			};
+			dramc-rk0 {
+				reg = <0x2 0x7fff0000 0x0 0x10000>;
+				compatible = "mediatek,dramc-rk0";
+			};
+			me-cmdq-reserved {
+				reg = <0x3 0x3fe00000 0x0 0x200000>;
+				compatible = "mediatek,me_cmdq_reserved";
+			};
+			me-gpu-reserved {
+				reg = <0x4 0x7fda0000 0x0 0x200000>;
+				compatible = "mediatek,me_gpu_reserved";
+			};
+			security-dice-common {
+				reg = <0x4 0x7ffa0000 0x0 0x10000>;
+				compatible = "mediatek,security_dice_common";
+			};
+			log-store {
+				reg = <0x4 0x7ffb0000 0x0 0x40000>;
+				compatible = "mediatek,log_store";
+			};
+			dramc-rk1 {
+				reg = <0x4 0x7fff0000 0x0 0x10000>;
+				compatible = "mediatek,dramc-rk1";
+			};

@@ -41,7 +41,7 @@ jobs:
 
       - name: install dali dts
         run: |
-          cp ours/kernel/dts/*.dts src/arch/arm64/boot/dts/mediatek/
+          cp ours/kernel/dts/*.dts ours/kernel/dts/*.dtsi src/arch/arm64/boot/dts/mediatek/
           cd src/arch/arm64/boot/dts/mediatek
           sed -i 's#^\(dtb-\$(CONFIG_ARCH_MEDIATEK)\) += mt6991-realme-rmx6688.dtb#\1 += mt6991-realme-rmx6688.dtb mt6991-xiaomi-dali.dtb#' Makefile
           grep -n 'mt6991' Makefile | head

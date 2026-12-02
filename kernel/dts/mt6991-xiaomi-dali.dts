@@ -71,6 +71,8 @@
 			reg = <0x0 0xad000000 0x0 0x100000>;
 			no-map;
 		};
+
+#include "mt6991-xiaomi-dali-resmem.dtsi"
 	};
 
 	/* mt6991.dtsi 引用 &vlp_cksys（UFS/SCP 用的低速时钟） */
