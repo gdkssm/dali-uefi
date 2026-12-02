@@ -127,7 +127,7 @@ jobs:
           export CCACHE_COMPRESS=1
           export CCACHE_SLOPPINESS=time_macros,include_file_ctime,include_file_mtime
           # 只编这一块板子的 dtb（make dtbs 会把 mediatek 全部 dtb 编一遍）
-          make -j$(nproc) -C arch/arm64/boot/dts/mediatek ${{ inputs.dtb }}.dtb LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" 2>&1 | tail -20
+          make -j$(nproc) dtbs LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" 2>&1 | tail -20
           ls -l arch/arm64/boot/dts/mediatek/${{ inputs.dtb }}.dtb
           make -j$(nproc) Image LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" 2>&1 | tail -40
           ccache -s | head -12
