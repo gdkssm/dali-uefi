@@ -108,5 +108,37 @@ for a, r, m in INS:
         sys.exit("FAILED: head.S anchor %r hits %d" % (a.strip(), s.count(a)))
     s = s.replace(a, a + r if m == "append" else r + a, 1)
 
+INS2 = [
+    ("\tadrp\tx1, reserved_pg_dir\n\tadrp\tx2, __pi_init_idmap_pg_dir\n\tbl\t__enable_mmu\n",
+     asm_phys(0x48, "DDGMM"), "append"),
+    ("SYM_FUNC_START_LOCAL(__primary_switched)\n", asm_phys(0x50, "DDGPV"), "append"),
+    ("\tbl\tstart_kernel\n", asm_phys(0x58, "DDGKI"), "prepend"),
+]
+for a, r, m in INS2:
+    if s.count(a) != 1:
+        sys.exit("FAILED: head.S anchor2 %r hits %d" % (a.strip(), s.count(a)))
+    s = s.replace(a, a + r if m == "append" else r + a, 1)
+
 open(p, "w").write(s)
 print("patched", p)
+
+# --- 把 ramoops 打点页映射进 init idmap，否则 MMU 开后的面包屑写不进去 ---
+mk = "arch/arm64/kernel/pi/map_kernel.c"
+m = open(mk).read()
+ANCHOR = """	map_range(&ptep, fdt, (u64)_text > fdt ? min((u64)_text, efdt) : efdt,
+		  fdt, PAGE_KERNEL, IDMAP_ROOT_LEVEL,
+		  (pte_t *)init_idmap_pg_dir, false, 0);
+	dsb(ishst);
+"""
+ADD = """
+	/* DALI: ramoops 打点页也进 idmap */
+	map_range(&ptep, 0xaec00000UL, 0xaec21000UL, 0xaec00000UL,
+		  PAGE_KERNEL, IDMAP_ROOT_LEVEL,
+		  (pte_t *)init_idmap_pg_dir, false, 0);
+	dsb(ishst);
+"""
+if m.count(ANCHOR) != 1:
+    sys.exit("FAILED: map_kernel anchor hits %d" % m.count(ANCHOR))
+m = m.replace(ANCHOR, ANCHOR + ADD, 1)
+open(mk, "w").write(m)
+print("patched", mk)
