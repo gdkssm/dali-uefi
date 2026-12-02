@@ -54,6 +54,19 @@ jobs:
           sed -i -E 's/^(\s*)mov\s+x21,\s*x0/\1mov\tx21, xzr/' $H
           echo '--- patch 后 ---'; grep -n 'x21' $H | head
 
+      - name: dodge initcall blacklist
+        run: |
+          cd src
+          # LK 的 cmdline 带 initcall_blacklist=ufshcd_core_init，按名字匹配，
+          # 改个名就能绕过（厂商内核时代已证实）。UFS 是主线能起来的关键。
+          F=drivers/ufs/core/ufshcd.c
+          if [ -f $F ]; then
+            sed -i 's/\bufshcd_core_init\b/ufshcd_core_init_dali/g' $F
+            grep -n 'ufshcd_core_init' $F | head
+          else
+            grep -rl 'module_init(ufshcd_core_init)' drivers/ufs/ | head
+          fi
+
       - name: initramfs
         if: inputs.initramfs == 'on'
         run: |
