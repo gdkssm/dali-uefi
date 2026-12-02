@@ -24,6 +24,11 @@
 		#address-cells = <2>;
 		#size-cells = <2>;
 
+		/* head.S 被 patch 成忽略 LK 的 DTB，LK 拼在 chosen/bootargs 里的
+		 * console=tty0 / ramoops / initcall_blacklist 全都拿不到了，
+		 * 所以这里自带一份：日志上屏 + ramoops。 */
+		bootargs = "console=tty0 ignore_loglevel loglevel=8 keep_bootcon nokaslr panic=10 ramoops.mem_address=0xaec00000 ramoops.mem_size=0x410000 ramoops.console_size=0x200000 ramoops.record_size=0x100000 ramoops.pmsg_size=0x10000";
+
 		/* LK 已经把 fb 画好并传了 console=tty0；
 		 * 给内核一个 simple-framebuffer，日志就能直接上屏，
 		 * 不依赖 pstore/串口。参数取自本机
