@@ -47,6 +47,11 @@ jobs:
           grep -n 'mt6991' Makefile | head
 
 
+      - name: breadcrumb
+        run: |
+          cd src
+          git -C . rev-parse --show-toplevel
+          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-breadcrumb.py"
       - name: dodge initcall blacklist
         run: |
           cd src
