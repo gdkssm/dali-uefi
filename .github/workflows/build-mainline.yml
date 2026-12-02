@@ -46,13 +46,6 @@ jobs:
           sed -i 's#^\(dtb-\$(CONFIG_ARCH_MEDIATEK)\) += mt6991-realme-rmx6688.dtb#\1 += mt6991-realme-rmx6688.dtb mt6991-xiaomi-dali.dtb#' Makefile
           grep -n 'mt6991' Makefile | head
 
-      - name: force embedded dtb
-        run: |
-          cd src
-          H=arch/arm64/kernel/head.S
-          echo '--- 原始 ---'; grep -n 'x21' $H | head
-          sed -i -E 's/^(\s*)mov\s+x21,\s*x0/\1mov\tx21, xzr/' $H
-          echo '--- patch 后 ---'; grep -n 'x21' $H | head
 
       - name: dodge initcall blacklist
         run: |
@@ -84,7 +77,7 @@ jobs:
               -e "s#^CONFIG_CMDLINE=.*#CONFIG_CMDLINE=\"earlycon=uart8250,mmio32,0x16000000 console=tty0 ignore_loglevel no_console_suspend panic=0 nokaslr clk_ignore_unused pd_ignore_unused cma=256M swiotlb=65536 printk.devkmsg=on ramoops.mem_address=0xaec00000 ramoops.mem_size=0x410000 ramoops.console_size=0x200000 ramoops.record_size=0x100000\"#" \
               rmx6688.fragment > /tmp/frag.config
           echo "CONFIG_CMDLINE_BOOL=y" >> /tmp/frag.config
-          echo "CONFIG_CMDLINE_OVERRIDE=y" >> /tmp/frag.config
+          echo "CONFIG_CMDLINE_FROM_BOOTLOADER=y" >> /tmp/frag.config
           echo "CONFIG_PSTORE=y" >> /tmp/frag.config
           echo "CONFIG_PSTORE_RAM=y" >> /tmp/frag.config
           echo "CONFIG_PSTORE_CONSOLE=y" >> /tmp/frag.config
@@ -96,6 +89,17 @@ jobs:
           bash scripts/kconfig/merge_config.sh -m -O . out.config /tmp/frag.config
           make ARCH=arm64 olddefconfig
           grep -E 'CONFIG_ARM64_EMBEDDED_DTB_SOURCE|CONFIG_INITRAMFS_SOURCE|CONFIG_CMDLINE=' .config
+
+      - name: verify embedded dtb
+        run: |
+          cd src
+          # 这块板子的 LK 一定会把 vendor_boot 的 DT 塞进 x0，改不了。
+          # 本仓库内核自带 CONFIG_ARM64_EMBEDDED_DTB：bootloader 的树只用来
+          # 填充 memblock（真实内存分布），随后 setup_embedded_fdt() 换成
+          # 内嵌的 dali DTB，/chosen 与 reserved-memory 全用我们的。
+          # 所以千万不要动 head.S 的 x21 —— 置零会让 memblock 空掉，直接无日志死机。
+          grep -E '^CONFIG_ARM64_EMBEDDED_DTB=|^CONFIG_ARM64_EMBEDDED_DTB_SOURCE=' .config
+          grep -E '^CONFIG_CMDLINE_FORCE=' .config || echo 'CMDLINE_FORCE 未设置（用 bootloader/dts 的 cmdline）'
 
       - name: build
         run: |
