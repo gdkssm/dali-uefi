@@ -165,19 +165,19 @@
 				reg = <0x1 0xe0000000 0x0 0x24f0000>;
 				compatible = "mediatek,md_mem_usage";
 			};
-			md-mem-usage {
+			md-mem-usage-2 {
 				reg = <0x1 0xe3000000 0x0 0x150000>;
 				compatible = "mediatek,md_mem_usage";
 			};
-			md-mem-usage {
+			md-mem-usage-3 {
 				reg = <0x1 0xe4000000 0x0 0x6420000>;
 				compatible = "mediatek,md_mem_usage";
 			};
-			md-mem-usage {
+			md-mem-usage-4 {
 				reg = <0x1 0xea500000 0x0 0x4f0000>;
 				compatible = "mediatek,md_mem_usage";
 			};
-			md-mem-usage {
+			md-mem-usage-5 {
 				reg = <0x1 0xfd700000 0x0 0x900000>;
 				compatible = "mediatek,md_mem_usage";
 			};
