@@ -7,7 +7,7 @@ on:
       dtb:
         description: 'dts basename under arch/arm64/boot/dts/mediatek'
         required: true
-        default: 'mt6991-realme-rmx6688'
+        default: 'mt6991-xiaomi-dali'
       initramfs:
         description: 'embed our busybox rootfs from kernel/initramfs'
         required: true
