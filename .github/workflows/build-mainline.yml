@@ -134,7 +134,14 @@ jobs:
           # 只编这一块板子的 dtb（make dtbs 会把 mediatek 全部 dtb 编一遍）
           make -j$(nproc) dtbs LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" 2>&1 | tail -20
           ls -l arch/arm64/boot/dts/mediatek/${{ inputs.dtb }}.dtb
-          make -j$(nproc) Image LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" 2>&1 | tail -40
+          set -o pipefail
+          if ! make -j$(nproc) Image LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" > /tmp/b.log 2>&1; then
+            tail -40 /tmp/b.log
+            echo "===== error ====="
+            grep -n -i -B6 -A20 'error' /tmp/b.log | tail -80
+            exit 1
+          fi
+          tail -20 /tmp/b.log
           ccache -s | head -12
           ls -l arch/arm64/boot/Image
 
