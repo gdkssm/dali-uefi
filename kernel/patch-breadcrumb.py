@@ -123,15 +123,14 @@ REGDUMP = (
 	"\tmrs\tx15, id_aa64mmfr0_el1\n"
 	"\tmrs\tx16, mpidr_el1\n"
 	"\tmovz\tw9, #0xaec2, lsl #16\n"
-	"\tadd\tw9, w9, #0x1000\n"
-	"\tadd\tw9, w9, #0x100\n"
+	"\tadd\tw9, w9, #0xe08\n"
 	"\tstp\tx11, x12, [x9]\n"
 	"\tstp\tx13, x14, [x9, #16]\n"
 	"\tstp\tx15, x16, [x9, #32]\n"
 	"\tdc\tcivac, x9\n"
 )
 INS3 = [
-    ("\tset_sctlr_el1\tx0\n", asm_phys(0x8f8, "DDGRG") + REGDUMP, "prepend"),
+    ("\tset_sctlr_el1\tx0\n", asm_phys(0x600, "DDGRG") + REGDUMP, "prepend"),
     ("\tset_sctlr_el1\tx0\n", asm_phys(0x60, "DDGMU"), "append"),
     ("\tldr\tx8, =__primary_switched\n", asm_phys(0x78, "DDGBR"), "prepend"),
 ]
