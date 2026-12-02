@@ -32,11 +32,11 @@
 		/* LK 已经把 fb 画好并传了 console=tty0；
 		 * 给内核一个 simple-framebuffer，日志就能直接上屏，
 		 * 不依赖 pstore/串口。参数取自本机
-		 * /proc/device-tree/chosen/atag,videolfb-fb_base_l = 0x99fc
+		 * /proc/device-tree/chosen/atag,videolfb-fb_base_l = 0xfc990000
 		 * 与 wm size 1280x2772（stride 5120）。 */
-		framebuffer0: framebuffer@99fc0000 {
+		framebuffer0: framebuffer@fc990000 {
 			compatible = "simple-framebuffer";
-			reg = <0x0 0x99fc0000 0x0 0x00da0000>;
+			reg = <0x0 0xfc990000 0x0 0x0d8a800>;
 			width = <1280>;
 			height = <2772>;
 			stride = <5120>;
