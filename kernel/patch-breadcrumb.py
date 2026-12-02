@@ -145,6 +145,8 @@ ADD = """
 		  PAGE_KERNEL, IDMAP_ROOT_LEVEL,
 		  (pte_t *)init_idmap_pg_dir, false, 0);
 	dsb(ishst);
+	{ volatile u8 *d = (volatile u8 *)(0xaec20880UL);
+	  const char *s = "DDGFD"; int i; for (i = 0; s[i]; i++) d[i] = s[i]; }
 """
 if m.count(ANCHOR) != 1:
     sys.exit("FAILED: map_kernel anchor hits %d" % m.count(ANCHOR))
