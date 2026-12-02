@@ -1,0 +1,3 @@
+
+# dali: UFS M-PHY（defconfig 默认没开，UFS 起不来）
+CONFIG_PHY_MTK_UFS=y
