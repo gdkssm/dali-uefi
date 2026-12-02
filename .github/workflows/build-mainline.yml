@@ -85,8 +85,9 @@ jobs:
           echo "CONFIG_CMDLINE_FROM_BOOTLOADER=y" >> /tmp/frag.config
           echo "CONFIG_DEBUG_INFO_NONE=y" >> /tmp/frag.config
           echo "CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y" >> /tmp/frag.config
-          echo "CONFIG_ARM64_VA_BITS_48=y" >> /tmp/frag.config
-          echo "CONFIG_ARM64_VA_BITS=48" >> /tmp/frag.config
+          echo "CONFIG_ARM64_VA_BITS_39=y" >> /tmp/frag.config
+          echo "CONFIG_ARM64_VA_BITS=39" >> /tmp/frag.config
+          echo "# CONFIG_ARM64_VA_BITS_48 is not set" >> /tmp/frag.config
           echo "# CONFIG_ARM64_VA_BITS_52 is not set" >> /tmp/frag.config
           echo "CONFIG_PSTORE=y" >> /tmp/frag.config
           echo "CONFIG_PSTORE_RAM=y" >> /tmp/frag.config
@@ -115,9 +116,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-${{ inputs.dtb }}-${{ inputs.initramfs }}-${{ hashFiles('ours/kernel/rmx6688.fragment', 'ours/.github/workflows/build-mainline.yml') }}-${{ github.run_id }}
+          key: ccache-${{ inputs.dtb }}-${{ inputs.initramfs }}-${{ github.run_id }}
           restore-keys: |
-            ccache-${{ inputs.dtb }}-${{ inputs.initramfs }}-${{ hashFiles('ours/kernel/rmx6688.fragment', 'ours/.github/workflows/build-mainline.yml') }}-
             ccache-${{ inputs.dtb }}-${{ inputs.initramfs }}-
             ccache-
 
