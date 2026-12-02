@@ -46,7 +46,6 @@ def blk(off, s):
 
 MAIN = [
     ("#include <asm/io.h>\n", "#include <asm/io.h>\n#include <asm/memory.h>\n", "append"),
-    ("void start_kernel(void)\n{\n", blk(0x18, "DDG4SK\\n"), "append"),
     ("\tsetup_arch(&command_line);\n", blk(0x20, "DDG5SA\\n"), "append"),
     ("\tconsole_init();\n", blk(0x28, "DDG6CI\\n"), "prepend"),
 ]
@@ -103,8 +102,6 @@ INS = [
     ("SYM_FUNC_START_LOCAL(__primary_switch)\n", asm_phys(0x30, "DDGAS"), "append"),
     ("\tset_sctlr_el1\tx0\n", asm_phys(0x38, "DDGBS"), "prepend"),
     ("SYM_FUNC_START_LOCAL(__no_granule_support)\n", asm_phys(0x40, "DDGNG"), "append"),
-    ("\tstr_l\tx4, kimage_voffset, x5\t\t// physical mappings\n", MARK2, "append"),
-    ("\tbl\tstart_kernel\n", MARK3, "prepend"),
 ]
 for a, r, m in INS:
     if s.count(a) != 1:
