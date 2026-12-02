@@ -85,13 +85,15 @@ jobs:
           echo "CONFIG_CMDLINE_FROM_BOOTLOADER=y" >> /tmp/frag.config
           echo "CONFIG_DEBUG_INFO_NONE=y" >> /tmp/frag.config
           echo "CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y" >> /tmp/frag.config
-          echo "CONFIG_ARM64_VA_BITS_39=y" >> /tmp/frag.config
-          echo "CONFIG_ARM64_VA_BITS=39" >> /tmp/frag.config
-          echo "# CONFIG_ARM64_VA_BITS_48 is not set" >> /tmp/frag.config
+          echo "CONFIG_ARM64_VA_BITS_48=y" >> /tmp/frag.config
+          echo "CONFIG_ARM64_VA_BITS=48" >> /tmp/frag.config
+          echo "# CONFIG_ARM64_VA_BITS_39 is not set" >> /tmp/frag.config
           echo "# CONFIG_ARM64_VA_BITS_52 is not set" >> /tmp/frag.config
           echo "CONFIG_PSTORE=y" >> /tmp/frag.config
           echo "CONFIG_PSTORE_RAM=y" >> /tmp/frag.config
           echo "CONFIG_PSTORE_CONSOLE=y" >> /tmp/frag.config
+          echo "# CONFIG_RELOCATABLE is not set" >> /tmp/frag.config
+          echo "# CONFIG_RANDOMIZE_BASE is not set" >> /tmp/frag.config
           if [ "${{ inputs.initramfs }}" = "on" ]; then
             echo "CONFIG_INITRAMFS_SOURCE=\"/tmp/initramfs.cpio.gz\"" >> /tmp/frag.config
             echo "CONFIG_INITRAMFS_FORCE=y" >> /tmp/frag.config
