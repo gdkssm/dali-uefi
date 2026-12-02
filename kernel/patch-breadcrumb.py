@@ -128,6 +128,13 @@ REGDUMP = (
 	"\tstp\tx13, x14, [x9, #16]\n"
 	"\tstp\tx15, x16, [x9, #32]\n"
 	"\tdc\tcivac, x9\n"
+	"\tadr\tx17, .\n"
+	"\tadrp\tx18, _text\n"
+	"\tmovz\tw9, #0xaec2, lsl #16\n"
+	"\tadd\tw9, w9, #0xe40\n"
+	"\tstp\tx17, x18, [x9]\n"
+	"\tstr\tx0, [x9, #16]\n"
+	"\tdc\tcivac, x9\n"
 )
 INS3 = [
     ("\tset_sctlr_el1\tx0\n", asm_phys(0x600, "DDGRG") + REGDUMP, "prepend"),
