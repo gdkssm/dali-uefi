@@ -1,26 +1,41 @@
 #!/usr/bin/env python3
 """早期面包屑：向 Android ramoops console 区尾部写 ASCII 标记。
 
-console 区 = 0xaec01000..0xaec21000，取尾部 0xaec20800，避开 Android 日志主体。
-asms 标记用 kimage_voffset(x4) 动态算线性映射 VA，不依赖 VA_BITS 常量。
-标记：DDG1ENT(内核入口) DDG2PS(MMU后) DDG3BE(进C前) DDG4SK/5SA/6CI(C侧)
+console 区 = 0xaec01000..0xaec21000，取尾部 0xaec20800 起。
+标记：
+  0x00 DDG1ENT  primary_entry（内核入口，MMU 未开）
+  0x08 DDG2PS   __primary_switched（MMU 已开，用 kimage_voffset 算 VA）
+  0x10 DDG3BE   进 start_kernel 前
+  0x18 DDG4SK   start_kernel 开头（C）
+  0x20 DDG5SA   setup_arch 之后
+  0x28 DDG6CI   console_init 之前
+  0x30 DDGAS    __primary_switch 开头
+  0x38 DDGBS    即将 set_sctlr_el1（MMU 开之前最后一点）
+  0x40 DDGNG    __no_granule_support（粒度/VA_BITS 不支持）
 """
 import sys
 
 PHYS = 0xaec20800
 
-ASM = """SYM_CODE_START(primary_entry)
-	/* DALI mark1: 内核入口（MMU 未开，物理地址） */
-	movz	w9, #0xaec2, lsl #16
-	add	w9, w9, #0x800
-	movz	w10, #0x4444
-	movk	w10, #0x3147, lsl #16		// 'DDG1'
-	str	w10, [x9]
-	movz	w10, #0x4e45
-	movk	w10, #0x0a54, lsl #16		// 'ENT\\n'
-	str	w10, [x9, #4]
-	dc	civac, x9
-"""
+
+def asm_phys(off, s):
+    """MMU 未开时用物理地址写 8 字节（4 字符 + 可含行尾）。"""
+    b = (s + "\0\0\0\0")[:8].encode()
+    w0 = int.from_bytes(b[0:4], "little")
+    w1 = int.from_bytes(b[4:8], "little")
+    return (
+        "\t/* DALI mark %s */\n"
+        "\tmovz\tw9, #0xaec2, lsl #16\n"
+        "\tadd\tw9, w9, #0x%x\n"
+        "\tmovz\tw10, #0x%x\n"
+        "\tmovk\tw10, #0x%x, lsl #16\n"
+        "\tstr\tw10, [x9]\n"
+        "\tmovz\tw10, #0x%x\n"
+        "\tmovk\tw10, #0x%x, lsl #16\n"
+        "\tstr\tw10, [x9, #4]\n"
+        "\tdc\tcivac, x9\n"
+        % (s, PHYS + off - 0xaec20000, w0 & 0xffff, w0 >> 16, w1 & 0xffff, w1 >> 16)
+    )
 
 
 def blk(off, s):
@@ -36,7 +51,6 @@ MAIN = [
     ("\tconsole_init();\n", blk(0x28, "DDG6CI\\n"), "prepend"),
 ]
 
-# kimage_voffset 存好后 x4 = 内核 VA-PA 差；之后靠 ldr_l 取回
 MARK2 = """
 	/* DALI mark2: MMU 已开，主核跳到 VA */
 	movz	x10, #0xaec2, lsl #16
@@ -46,7 +60,7 @@ MARK2 = """
 	movk	w10, #0x3247, lsl #16		// 'DDG2'
 	str	w10, [x9]
 	movz	w10, #0x5053
-	str	w10, [x9, #4]			// 'PS\\0\\0'
+	str	w10, [x9, #4]			// 'PS'
 """
 
 MARK3 = """
@@ -59,7 +73,7 @@ MARK3 = """
 	movk	w10, #0x3347, lsl #16		// 'DDG3'
 	str	w10, [x9]
 	movz	w10, #0x4245
-	movk	w10, #0x0a45, lsl #16		// 'BE\\n'
+	movk	w10, #0x0a45, lsl #16		// 'BE'
 	str	w10, [x9, #4]
 """
 
@@ -81,15 +95,21 @@ s = open(p).read()
 if "DALI mark1" in s:
     print("head.S already patched, skip")
     sys.exit(0)
-if "SYM_CODE_START(primary_entry)\n" not in s:
-    sys.exit("FAILED: head.S anchor missing")
-s = s.replace("SYM_CODE_START(primary_entry)\n", ASM, 1)
 
-A2 = "\tstr_l\tx4, kimage_voffset, x5\t\t// physical mappings\n"
-A3 = "\tbl\tstart_kernel\n"
-for a, r in ((A2, MARK2), (A3, MARK3)):
+s = s.replace("SYM_CODE_START(primary_entry)\n",
+              "SYM_CODE_START(primary_entry)\n" + asm_phys(0x00, "DDG1ENT"), 1)
+
+INS = [
+    ("SYM_FUNC_START_LOCAL(__primary_switch)\n", asm_phys(0x30, "DDGAS"), "append"),
+    ("\tset_sctlr_el1\tx0\n", asm_phys(0x38, "DDGBS"), "prepend"),
+    ("SYM_FUNC_START_LOCAL(__no_granule_support)\n", asm_phys(0x40, "DDGNG"), "append"),
+    ("\tstr_l\tx4, kimage_voffset, x5\t\t// physical mappings\n", MARK2, "append"),
+    ("\tbl\tstart_kernel\n", MARK3, "prepend"),
+]
+for a, r, m in INS:
     if s.count(a) != 1:
         sys.exit("FAILED: head.S anchor %r hits %d" % (a.strip(), s.count(a)))
-    s = s.replace(a, (a + r) if a is A2 else (r + a), 1)
+    s = s.replace(a, a + r if m == "append" else r + a, 1)
+
 open(p, "w").write(s)
 print("patched", p)
