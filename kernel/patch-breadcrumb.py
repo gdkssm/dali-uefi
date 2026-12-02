@@ -114,6 +114,15 @@ INS2 = [
     ("SYM_FUNC_START_LOCAL(__primary_switched)\n", asm_phys(0x50, "DDGPV"), "append"),
     ("\tbl\tstart_kernel\n", asm_phys(0x58, "DDGKI"), "prepend"),
 ]
+INS3 = [
+    ("\tset_sctlr_el1\tx0\n", asm_phys(0x60, "DDGMU"), "append"),
+    ("\tldr\tx8, =__primary_switched\n", asm_phys(0x78, "DDGBR"), "prepend"),
+]
+for a, r, m in INS3:
+    if s.count(a) != 1:
+        sys.exit("FAILED: head.S anchor3 %r hits %d" % (a.strip(), s.count(a)))
+    s = s.replace(a, a + r if m == "append" else r + a, 1)
+
 for a, r, m in INS2:
     if s.count(a) != 1:
         sys.exit("FAILED: head.S anchor2 %r hits %d" % (a.strip(), s.count(a)))
@@ -140,5 +149,23 @@ ADD = """
 if m.count(ANCHOR) != 1:
     sys.exit("FAILED: map_kernel anchor hits %d" % m.count(ANCHOR))
 m = m.replace(ANCHOR, ANCHOR + ADD, 1)
+
+DEFMARK = """
+#define DALI_MARK(off, s) do { \\
+	volatile u8 *d_ = (volatile u8 *)(0xaec20800UL + (off)); \\
+	const char *m_ = (s); int i_; for (i_ = 0; m_[i_]; i_++) d_[i_] = m_[i_]; } while (0)
+"""
+MK2 = [
+    ("asmlinkage void __init early_map_kernel(u64 boot_status, phys_addr_t fdt)\n{\n",
+     DEFMARK, "append"),
+    ("\tvoid *fdt_mapped = map_fdt(fdt);\n", "\tDALI_MARK(0x68, \"DDGEM\");\n", "append"),
+    ("\tmap_kernel(kaslr_offset, va_base - pa_base, root_level);\n",
+     "\tDALI_MARK(0x70, \"DDGMK\");\n", "append"),
+]
+for a, r, mo in MK2:
+    if m.count(a) != 1:
+        sys.exit("FAILED: map_kernel anchor2 %r hits %d" % (a.strip(), m.count(a)))
+    m = m.replace(a, a + r if mo == "append" else r + a, 1)
+
 open(mk, "w").write(m)
 print("patched", mk)
