@@ -130,8 +130,8 @@ REGDUMP = (
 	"\tdc\tcivac, x9\n"
 	"\tadr\tx17, .\n"
 	"\tadrp\tx18, _text\n"
-	"\tmovz\tw9, #0xaec2, lsl #16\n"
-	"\tadd\tw9, w9, #0xe40\n"
+	"\tmovz\tw9, #0xaec1, lsl #16\n"
+	"\tadd\tw9, w9, #0xf000\n"
 	"\tstp\tx17, x18, [x9]\n"
 	"\tstr\tx0, [x9, #16]\n"
 	"\tdc\tcivac, x9\n"
@@ -155,6 +155,23 @@ open(p, "w").write(s)
 print("patched", p)
 
 # --- 把 ramoops 打点页映射进 init idmap，否则 MMU 开后的面包屑写不进去 ---
+mr = "arch/arm64/kernel/pi/map_range.c"
+r = open(mr).read()
+IA = """	map_range(&ptep, (u64)__initdata_begin, (u64)_end,
+		  (phys_addr_t)__initdata_begin, data_prot, IDMAP_ROOT_LEVEL,
+		  (pte_t *)pg_dir, false, 0);
+"""
+IADD = """
+	/* DALI: ramoops 打点页进 init idmap */
+	map_range(&ptep, 0xaec00000UL, 0xaec21000UL, 0xaec00000UL,
+		  data_prot, IDMAP_ROOT_LEVEL, (pte_t *)pg_dir, false, 0);
+"""
+if r.count(IA) != 1:
+    sys.exit("FAILED: map_range anchor hits %d" % r.count(IA))
+r = r.replace(IA, IA + IADD, 1)
+open(mr, "w").write(r)
+print("patched", mr)
+
 mk = "arch/arm64/kernel/pi/map_kernel.c"
 m = open(mk).read()
 ANCHOR = """	map_range(&ptep, fdt, (u64)_text > fdt ? min((u64)_text, efdt) : efdt,
@@ -183,6 +200,8 @@ DEFMARK = """
 MK2 = [
     ("asmlinkage void __init early_map_kernel(u64 boot_status, phys_addr_t fdt)\n{\n",
      DEFMARK, "append"),
+    ("asmlinkage void __init early_map_kernel(u64 boot_status, phys_addr_t fdt)\n{\n",
+     "\tDALI_MARK(0x88, \"DDGENT\");\n", "append"),
     ("\tvoid *fdt_mapped = map_fdt(fdt);\n", "\tDALI_MARK(0x68, \"DDGEM\");\n", "append"),
     ("\tmap_kernel(kaslr_offset, va_base - pa_base, root_level);\n",
      "\tDALI_MARK(0x70, \"DDGMK\");\n", "append"),
