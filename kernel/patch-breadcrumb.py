@@ -53,7 +53,7 @@ MEMB = [
     ("\tmemblock_remove(1ULL << PHYS_MASK_SHIFT, ULLONG_MAX);\n", bphys(0xa0, 0x3853), "append"),
     ("\t\tpr_warn(\"Memory doesn't fit in the linear mapping, VA_BITS too small\\n\");\n", bphys(0xa8, 0x3953), "append"),
     ("\t\tlinear_region_size = min_t(u64, linear_region_size, BIT(51));\n\t}\n", bphys(0xb0, 0x4053), "append"),
-    ("\tif (IS_ENABLED(CONFIG_BLK_DEV_INITRD) && phys_initrd_size) {\n\t\t/*\n\t\t * Add back the memory we just removed", bphys(0xb8, 0x4153), "append"),
+    ("\t\tinitrd_end = initrd_start + phys_initrd_size;\n\t}\n", bphys(0xb8, 0x4153), "append"),
     ("\tmemblock_reserve(__pa_symbol(_text), _end - _text);\n", bphys(0xc0, 0x4253), "append"),
     ("\tearly_init_fdt_scan_reserved_mem();\n}\n", bphys(0xc8, 0x4353), "prepend"),
 ]
