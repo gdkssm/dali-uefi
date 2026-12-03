@@ -49,11 +49,18 @@ MPHYS = "\t{ /* DALI mark phys */ volatile unsigned long *d = (volatile unsigned
 def bphys(off, tag):
     return MPHYS % (PHYS + off, tag)
 
+MMU = [
+    ("\tmap_mem();\n", bphys(0x88, 0x3553), "append"),
+    ("\tcreate_idmap();\n", bphys(0x90, 0x3653), "append"),
+    ("\tdeclare_kernel_vmas();\n", bphys(0x98, 0x3753), "append"),
+]
+
 SETUP = [
     ("\t*cmdline_p = boot_command_line;\n", bphys(0x60, 0x3053), "append"),
     ("\tsetup_machine_fdt(__fdt_pointer);\n", bphys(0x68, 0x3153), "append"),
     ("\tsetup_embedded_fdt();\n", bphys(0x70, 0x3253), "append"),
     ("\tparse_early_param();\n", bphys(0x78, 0x3353), "append"),
+    ("\tarm64_memblock_init();\n", bphys(0x80, 0x3453), "append"),
     ("\tpaging_init();\n", blk(0x38, "DDGS1\\n"), "append"),
     ("\tbootmem_init();\n", blk(0x40, "DDGS2\\n"), "append"),
     ("\tsmp_init_cpus();\n", blk(0x48, "DDGS3\\n"), "append"),
@@ -113,6 +120,8 @@ for a, r, m in MAIN:
     patch("init/main.c", a, r, m)
 for a, r, m in SETUP:
     patch("arch/arm64/kernel/setup.c", a, r, m)
+for a, r, m in MMU:
+    patch("arch/arm64/mm/mmu.c", a, r, m)
 
 p = "arch/arm64/kernel/head.S"
 s = open(p).read()
