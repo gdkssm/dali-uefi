@@ -15,7 +15,7 @@ console 区 = 0xaec01000..0xaec21000，取尾部 0xaec20800 起。
 """
 import sys
 
-PHYS = 0xaec20800
+PHYS = 0xaec10000
 
 
 def asm_phys(off, s):
