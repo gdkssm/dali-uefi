@@ -39,9 +39,9 @@ def asm_phys(off, s):
 
 
 def blk(off, s):
-    return ("\t{ /* DALI mark */ volatile char *d = (volatile char *)__va(0x%xUL);\n"
-            "\t  const char *m = \"%s\"; int i; for (i = 0; m[i]; i++) d[i] = m[i]; }\n"
-            % (PHYS + off, s))
+    b = (s.encode() + b"\0" * 8)[:8]
+    v = int.from_bytes(b, "little")
+    return MPHYS % (PHYS + off, v)
 
 
 MPHYS = "\t{ /* DALI mark phys */ volatile unsigned long *d = (volatile unsigned long *)0x%xUL;\n\t  unsigned long v = 0x%xUL; *d = v; __asm__ __volatile__(\"dc civac, %%0\" :: \"r\"(d) : \"memory\"); }\n"
@@ -71,7 +71,7 @@ SETUP = [
     ("\tparse_early_param();\n", bphys(0x78, 0x3353), "append"),
     ("\tdynamic_scs_init();\n", bphys(0xd0, 0x5053), "append"),
     ("\tlocal_daif_restore(DAIF_PROCCTX_NOIRQ);\n", bphys(0xd8, 0x5153), "append"),
-    ("\tcpu_uninstall_idmap();\n", bphys(0xe0, 0x5253), "append"),
+    ("\tcpu_uninstall_idmap();\n", "\t/* DALI keep idmap */\n", "replace"),
     ("\txen_early_init();\n", bphys(0xe8, 0x5353), "append"),
     ("\tefi_init();\n", bphys(0xf0, 0x5453), "append"),
     ("\tarm64_memblock_init();\n", bphys(0x80, 0x3453), "append"),
@@ -125,7 +125,12 @@ def patch(path, anchor, repl, mode):
     src = open(path).read()
     if src.count(anchor) != 1:
         sys.exit("FAILED: pattern %r hits %d in %s" % (anchor[:40], src.count(anchor), path))
-    src = src.replace(anchor, anchor + repl if mode == "append" else repl + anchor)
+    if mode == "append":
+        src = src.replace(anchor, anchor + repl)
+    elif mode == "prepend":
+        src = src.replace(anchor, repl + anchor)
+    else:
+        src = src.replace(anchor, repl)
     open(path, "w").write(src)
     print("patched", path)
 
