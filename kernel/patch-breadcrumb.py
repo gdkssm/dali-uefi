@@ -44,7 +44,16 @@ def blk(off, s):
             % (PHYS + off, s))
 
 
+MPHYS = "\t{ /* DALI mark phys */ volatile unsigned long *d = (volatile unsigned long *)0x%xUL;\n\t  unsigned long v = 0x%xUL; *d = v; __asm__ __volatile__(\"dc civac, %%0\" :: \"r\"(d) : \"memory\"); }\n"
+
+def bphys(off, tag):
+    return MPHYS % (PHYS + off, tag)
+
 SETUP = [
+    ("\t*cmdline_p = boot_command_line;\n", bphys(0x60, 0x3053), "append"),
+    ("\tsetup_machine_fdt(__fdt_pointer);\n", bphys(0x68, 0x3153), "append"),
+    ("\tsetup_embedded_fdt();\n", bphys(0x70, 0x3253), "append"),
+    ("\tparse_early_param();\n", bphys(0x78, 0x3353), "append"),
     ("\tpaging_init();\n", blk(0x38, "DDGS1\\n"), "append"),
     ("\tbootmem_init();\n", blk(0x40, "DDGS2\\n"), "append"),
     ("\tsmp_init_cpus();\n", blk(0x48, "DDGS3\\n"), "append"),
