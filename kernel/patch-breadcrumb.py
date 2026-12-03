@@ -25,7 +25,7 @@ def asm_phys(off, s):
     w1 = int.from_bytes(b[4:8], "little")
     return (
         "\t/* DALI mark %s */\n"
-        "\tmovz\tw9, #0xaec2, lsl #16\n"
+        "\tmovz\tw9, #%d, lsl #16\n"
         "\tadd\tw9, w9, #0x%x\n"
         "\tmovz\tw10, #0x%x\n"
         "\tmovk\tw10, #0x%x, lsl #16\n"
@@ -34,7 +34,7 @@ def asm_phys(off, s):
         "\tmovk\tw10, #0x%x, lsl #16\n"
         "\tstr\tw10, [x9, #4]\n"
         "\tdc\tcivac, x9\n"
-        % (s, PHYS + off - 0xaec20000, w0 & 0xffff, w0 >> 16, w1 & 0xffff, w1 >> 16)
+        % (s, PHYS >> 16, (PHYS & 0xffff) + off, w0 & 0xffff, w0 >> 16, w1 & 0xffff, w1 >> 16)
     )
 
 
@@ -85,13 +85,13 @@ MAIN = [
     ("\tpti_finalize();\n", blk(0x140, "DDGKC\\n"), "append"),
     ("\tif (ramdisk_execute_command) {\n", blk(0x150, "DDGKD\\n"), "prepend"),
     ("\t\tpr_err(\"Failed to execute %s (error %d)\\n\",\n",
-     "\t\t*(volatile int *)__va(0xaec20970UL) = ret;\n", "prepend"),
+     "\t\t*(volatile int *)__va(0xaec10970UL) = ret;\n", "prepend"),
     ("\tpanic(\"No working init found.", blk(0x160, "DDGPN\\n"), "prepend"),
 ]
 
 MARK2 = """
 	/* DALI mark2: MMU 已开，主核跳到 VA */
-	movz	x10, #0xaec2, lsl #16
+	movz	x10, #0xaec1, lsl #16
 	add	x10, x10, #0x800
 	add	x9, x4, x10
 	movz	w10, #0x4444
@@ -104,7 +104,7 @@ MARK2 = """
 MARK3 = """
 	/* DALI mark3: 即将进入 start_kernel */
 	ldr_l	x9, kimage_voffset, x10
-	movz	x10, #0xaec2, lsl #16
+	movz	x10, #0xaec1, lsl #16
 	add	x10, x10, #0x810
 	add	x9, x9, x10
 	movz	w10, #0x4444
@@ -167,7 +167,7 @@ REGDUMP = (
 	"\tmrs\tx14, ttbr1_el1\n"
 	"\tmrs\tx15, id_aa64mmfr0_el1\n"
 	"\tmrs\tx16, mpidr_el1\n"
-	"\tmovz\tw9, #0xaec2, lsl #16\n"
+	"\tmovz\tw9, #0xaec1, lsl #16\n"
 	"\tadd\tw9, w9, #0xe08\n"
 	"\tstp\tx11, x12, [x9]\n"
 	"\tstp\tx13, x14, [x9, #16]\n"
@@ -230,7 +230,7 @@ ADD = """
 		  PAGE_KERNEL, IDMAP_ROOT_LEVEL,
 		  (pte_t *)init_idmap_pg_dir, false, 0);
 	dsb(ishst);
-	{ volatile u8 *d = (volatile u8 *)(0xaec20880UL);
+	{ volatile u8 *d = (volatile u8 *)(0xaec10080UL);
 	  const char *s = "DDGFD"; int i; for (i = 0; s[i]; i++) d[i] = s[i]; }
 """
 if m.count(ANCHOR) != 1:
@@ -239,7 +239,7 @@ m = m.replace(ANCHOR, ANCHOR + ADD, 1)
 
 DEFMARK = """
 #define DALI_MARK(off, s) do { \\
-	volatile u8 *d_ = (volatile u8 *)(0xaec20800UL + (off)); \\
+	volatile u8 *d_ = (volatile u8 *)(0xaec10000UL + (off)); \\
 	const char *m_ = (s); int i_; for (i_ = 0; m_[i_]; i_++) d_[i_] = m_[i_]; } while (0)
 """
 MK2 = [
