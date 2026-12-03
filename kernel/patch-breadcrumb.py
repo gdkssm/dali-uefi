@@ -48,6 +48,13 @@ MAIN = [
     ("#include <asm/io.h>\n", "#include <asm/io.h>\n#include <asm/memory.h>\n", "append"),
     ("\tsetup_arch(&command_line);\n", blk(0x20, "DDG5SA\\n"), "append"),
     ("\tconsole_init();\n", blk(0x28, "DDG6CI\\n"), "prepend"),
+    ("static int __ref kernel_init(void *unused)\n{\n\tint ret;\n", blk(0x120, "DDGKA\\n"), "append"),
+    ("\tasync_synchronize_full();\n", blk(0x130, "DDGKB\\n"), "append"),
+    ("\tpti_finalize();\n", blk(0x140, "DDGKC\\n"), "append"),
+    ("\tif (ramdisk_execute_command) {\n", blk(0x150, "DDGKD\\n"), "prepend"),
+    ("\t\tpr_err(\"Failed to execute %s (error %d)\\n\",\n",
+     "\t\t*(volatile int *)__va(0xaec20970UL) = ret;\n", "prepend"),
+    ("\tpanic(\"No working init found.", blk(0x160, "DDGPN\\n"), "prepend"),
 ]
 
 MARK2 = """
