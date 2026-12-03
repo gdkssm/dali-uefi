@@ -44,6 +44,13 @@ def blk(off, s):
             % (PHYS + off, s))
 
 
+SETUP = [
+    ("\tpaging_init();\n", blk(0x38, "DDGS1\\n"), "append"),
+    ("\tbootmem_init();\n", blk(0x40, "DDGS2\\n"), "append"),
+    ("\tsmp_init_cpus();\n", blk(0x48, "DDGS3\\n"), "append"),
+    ("\tunflatten_device_tree();\n", blk(0x50, "DDGS4\\n"), "append"),
+]
+
 MAIN = [
     ("#include <asm/io.h>\n", "#include <asm/io.h>\n#include <asm/memory.h>\n", "append"),
     ("\tsetup_arch(&command_line);\n", blk(0x20, "DDG5SA\\n"), "append"),
@@ -95,6 +102,8 @@ def patch(path, anchor, repl, mode):
 
 for a, r, m in MAIN:
     patch("init/main.c", a, r, m)
+for a, r, m in SETUP:
+    patch("arch/arm64/kernel/setup.c", a, r, m)
 
 p = "arch/arm64/kernel/head.S"
 s = open(p).read()
