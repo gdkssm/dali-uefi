@@ -49,6 +49,15 @@ MPHYS = "\t{ /* DALI mark phys */ volatile unsigned long *d = (volatile unsigned
 def bphys(off, tag):
     return MPHYS % (PHYS + off, tag)
 
+MEMB = [
+    ("\tmemblock_remove(1ULL << PHYS_MASK_SHIFT, ULLONG_MAX);\n", bphys(0xa0, 0x3853), "append"),
+    ("\t\tpr_warn(\"Memory doesn't fit in the linear mapping, VA_BITS too small\\n\");\n", bphys(0xa8, 0x3953), "append"),
+    ("\t\tlinear_region_size = min_t(u64, linear_region_size, BIT(51));\n\t}\n", bphys(0xb0, 0x4053), "append"),
+    ("\tif (IS_ENABLED(CONFIG_BLK_DEV_INITRD) && phys_initrd_size) {\n\t\t/*\n\t\t * Add back the memory we just removed", bphys(0xb8, 0x4153), "append"),
+    ("\tmemblock_reserve(__pa_symbol(_text), _end - _text);\n", bphys(0xc0, 0x4253), "append"),
+    ("\tearly_init_fdt_scan_reserved_mem();\n}\n", bphys(0xc8, 0x4353), "append"),
+]
+
 MMU = [
     ("\tmap_mem();\n", bphys(0x88, 0x3553), "append"),
     ("\tcreate_idmap();\n", bphys(0x90, 0x3653), "append"),
@@ -122,6 +131,8 @@ for a, r, m in SETUP:
     patch("arch/arm64/kernel/setup.c", a, r, m)
 for a, r, m in MMU:
     patch("arch/arm64/mm/mmu.c", a, r, m)
+for a, r, m in MEMB:
+    patch("arch/arm64/mm/init.c", a, r, m)
 
 p = "arch/arm64/kernel/head.S"
 s = open(p).read()
