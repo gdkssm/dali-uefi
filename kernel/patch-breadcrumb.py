@@ -55,7 +55,7 @@ MEMB = [
     ("\t\tlinear_region_size = min_t(u64, linear_region_size, BIT(51));\n\t}\n", bphys(0xb0, 0x4053), "append"),
     ("\tif (IS_ENABLED(CONFIG_BLK_DEV_INITRD) && phys_initrd_size) {\n\t\t/*\n\t\t * Add back the memory we just removed", bphys(0xb8, 0x4153), "append"),
     ("\tmemblock_reserve(__pa_symbol(_text), _end - _text);\n", bphys(0xc0, 0x4253), "append"),
-    ("\tearly_init_fdt_scan_reserved_mem();\n}\n", bphys(0xc8, 0x4353), "append"),
+    ("\tearly_init_fdt_scan_reserved_mem();\n}\n", bphys(0xc8, 0x4353), "prepend"),
 ]
 
 MMU = [
