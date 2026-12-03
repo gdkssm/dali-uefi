@@ -198,8 +198,7 @@ DEFMARK = """
 	const char *m_ = (s); int i_; for (i_ = 0; m_[i_]; i_++) d_[i_] = m_[i_]; } while (0)
 """
 MK2 = [
-    ("asmlinkage void __init early_map_kernel(u64 boot_status, phys_addr_t fdt)\n{\n",
-     DEFMARK, "append"),
+    ("#include \"pi.h\"\n", "\n" + DEFMARK, "append"),
     ("asmlinkage void __init early_map_kernel(u64 boot_status, phys_addr_t fdt)\n{\n",
      "\tDALI_MARK(0x88, \"DDGENT\");\n", "append"),
     ("\tvoid *fdt_mapped = map_fdt(fdt);\n", "\tDALI_MARK(0x68, \"DDGEM\");\n", "append"),
