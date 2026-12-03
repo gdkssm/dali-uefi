@@ -1,3 +1,5 @@
 
 # dali: UFS M-PHY（defconfig 默认没开，UFS 起不来）
 CONFIG_PHY_MTK_UFS=y
+# dali: 关掉 early_memtest（整片 12GB DDR 逐字节测试，几十秒以上，被 watchdog 打死）
+# CONFIG_MEMTEST is not set
