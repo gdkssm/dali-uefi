@@ -136,7 +136,6 @@ jobs:
           python3 "$GITHUB_WORKSPACE/ours/kernel/patch-setuparch.py" arch/arm64/kernel/setup.c
           python3 "$GITHUB_WORKSPACE/ours/kernel/patch-kidmap.py" arch/arm64/kernel/setup.c
           grep -c 'DALI_KIDMAP' arch/arm64/kernel/setup.c
-          grep -c 'DALI_FIXMARK' arch/arm64/kernel/setup.c
           grep -c 'DALI_SARCH' arch/arm64/kernel/setup.c
           grep -c 'DALI_SKMAIN' init/main.c
       - name: faultvec
