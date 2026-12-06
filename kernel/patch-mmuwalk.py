@@ -37,6 +37,16 @@ PROBE = """	/* DALI_CLEARPROBE */
 			*(volatile u32 *)(0xaed80254UL + dali_cn * 32) = (u32)dali_s;
 			*(volatile u32 *)(0xaed80258UL + dali_cn * 32) = (u32)dali_t;
 			*(volatile u32 *)(0xaed8025cUL + dali_cn * 32) = 0x52434c00UL + (u32)dali_cn;
+			if (dali_cn == 0) {
+				unsigned long dali_m0, dali_m1;
+				asm volatile("mrs %0, id_aa64mmfr0_el1\n\tmrs %1, id_aa64mmfr1_el1"
+					     : "=r"(dali_m0), "=r"(dali_m1));
+				*(volatile u32 *)(0xaed80280UL) = (u32)dali_m0;
+				*(volatile u32 *)(0xaed80284UL) = (u32)(dali_m0 >> 32);
+				*(volatile u32 *)(0xaed80288UL) = (u32)dali_m1;
+				*(volatile u32 *)(0xaed8028cUL) = (u32)(dali_m1 >> 32);
+				*(volatile u32 *)(0xaed80290UL) = 0x4d4d4652UL;
+			}
 			dali_cn++;
 		}
 	}
