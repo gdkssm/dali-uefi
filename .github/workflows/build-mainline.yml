@@ -145,7 +145,7 @@ jobs:
           BUILD_ID: ${{ github.sha }}
         run: |
           cd src
-          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-faultvec.py"
+          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-faultvec.py" arch/arm64/kernel/setup.c
           grep -n 'DALI faultvec' arch/arm64/kernel/head.S | head
 
 

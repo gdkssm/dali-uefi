@@ -42,7 +42,7 @@ ENTER_NEW = '''SYM_FUNC_START_LOCAL(__primary_switch)
 VECTORS = '''
 	.pushsection .idmap.text, "a"
 	.p2align 11
-SYM_CODE_START_LOCAL(dali_vectors)
+SYM_CODE_START(dali_vectors)
 	.rept	16
 	b	dali_fault
 	.space	0x7c, 0
@@ -81,6 +81,33 @@ SYM_CODE_END(dali_fault)
 '''
 
 
+SETUP_INJ = '''	/* DALI faultvec: 换裸向量（纯寄存器操作，无映射窗口也安全） */
+	asm volatile("adrp x9, dali_vectors\\n\\tadd x9, x9, :lo12:dali_vectors\\n\\tmsr vbar_el1, x9\\n\\tisb" ::: "x9", "memory");
+	/* DALI faultvec M23 */
+	*(volatile unsigned int *)(0xaec00000UL + 0x10000UL * 23 + 0x100UL) = 0x53485317;
+
+'''
+ANCHES = ["\tif (!dali_keep_idmap) {\n", "\tcpu_uninstall_idmap();\n"]
+
+
+def patch_setup(path):
+    t = open(path).read()
+    if 'DALI faultvec M23' in t:
+        print('setup.c already patched')
+        return
+    for a in ANCHES:
+        if a in t:
+            if a is ANCHES[0]:
+                t = t.replace(a, SETUP_INJ + a, 1)
+            else:
+                t = t.replace(a, SETUP_INJ + a, 1)
+            break
+    else:
+        sys.exit('setup.c anchor not found')
+    open(path, 'w').write(t)
+    print('patched: VBAR -> dali_vectors in setup_arch (M23)')
+
+
 def main():
     s = open(HEAD).read()
     if 'DALI faultvec' in s:
@@ -92,6 +119,8 @@ def main():
     s = s.rstrip('\n') + '\n' + VECTORS
     open(HEAD, 'w').write(s)
     print('patched: idmap vector + dali_fault (build id 0x%08x)' % _bid)
+    if len(sys.argv) > 1:
+        patch_setup(sys.argv[1])
 
 
 if __name__ == '__main__':
