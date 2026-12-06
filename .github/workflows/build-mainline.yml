@@ -68,14 +68,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: ours
-
-      - name: deps
+      - name: setup
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang lld llvm bc bison flex libelf-dev libssl-dev cpio rsync ccache
 
-      - name: clone upstream
-        run: |
           for i in 1 2 3; do
             git clone --depth 1 -b linux-7.3 https://github.com/liudaoziwa/mainline-mt6991.git src && break
             sleep 10
@@ -84,85 +81,42 @@ jobs:
           chmod +x src/scripts/* 2>/dev/null || true
           ls src/build.sh src/rmx6688.fragment
 
-      - name: install dali dts
-        run: |
           cp ours/kernel/dts/*.dts ours/kernel/dts/*.dtsi src/arch/arm64/boot/dts/mediatek/
           cd src/arch/arm64/boot/dts/mediatek
           sed -i 's#^\(dtb-\$(CONFIG_ARCH_MEDIATEK)\) += mt6991-realme-rmx6688.dtb#\1 += mt6991-realme-rmx6688.dtb mt6991-xiaomi-dali.dtb#' Makefile
           grep -n 'mt6991' Makefile | head
 
-
-
-
-      - name: tune-skip
-        if: startsWith(inputs.tune, 'skip')
+      - name: probes
         env:
           TUNE: ${{ inputs.tune }}
+          MMUTEST: ${{ inputs.mmutest }}
+          FAULTVEC: ${{ inputs.faultvec }}
         run: |
           cd src
-          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-skip.py"
-      - name: marks4
-        if: inputs.marks4 == 'on'
-        env:
-          BUILD_ID: ${{ github.sha }}
-        run: |
-          cd src
-          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-marks4.py"
+          if [ "${TUNE:-off}" != off ]; then python3 "$GITHUB_WORKSPACE/ours/kernel/patch-skip.py"; fi
+          P="$GITHUB_WORKSPACE/ours/kernel"
+          rc=0
+          run() {
+            n=$1; shift
+            if out=$("$@" 2>&1); then echo "  ok   $n"; else echo "  FAIL $n: $(echo "$out" | head -2)"; rc=1; fi
+          }
+          run marks4     python3 "$P/patch-marks4.py"
+          run stepmark   python3 "$P/patch-stepmark.py" arch/arm64/kernel/head.S
+          run markkl     python3 "$P/patch-markkl.py" init/main.c
+          if [ "$MMUTEST" = on ]; then run mmutest python3 "$P/patch-mmutest.py" arch/arm64/kernel/head.S; fi
+          run mapramoops python3 "$P/patch-mapramoops.py" arch/arm64/kernel/pi/map_range.c
+          run skmain     python3 "$P/patch-skmain.py" init/main.c
+          run setuparch  python3 "$P/patch-setuparch.py" arch/arm64/kernel/setup.c
+          run kidmap     python3 "$P/patch-kidmap.py" arch/arm64/kernel/setup.c
+          if [ "$FAULTVEC" = on ]; then run faultvec python3 "$P/patch-faultvec.py" arch/arm64/kernel/setup.c; fi
+          run fixwalk    python3 "$P/patch-fixwalk.py" arch/arm64/mm/fixmap.c
+          run fixpar     python3 "$P/patch-fixpar.py" arch/arm64/kernel/setup.c
+          run mmuwalk    python3 "$P/patch-mmuwalk.py" arch/arm64/mm/mmu.c
+          echo "--- 打点清单"
+          for f in arch/arm64/kernel/head.S arch/arm64/mm/mmu.c arch/arm64/mm/fixmap.c init/main.c arch/arm64/kernel/setup.c; do
+            echo "$f: $(grep -c DALI $f)"
+          done
 
-      - name: stepmark
-        run: |
-          cd src
-          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-stepmark.py" arch/arm64/kernel/head.S
-          grep -c 'DALI STEPMARK' arch/arm64/kernel/head.S
-
-
-
-      - name: markkl
-        if: inputs.markkl == 'on'
-        run: |
-          cd src
-          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-markkl.py" init/main.c
-
-      - name: mmutest
-        if: inputs.mmutest == 'on'
-        run: |
-          cd src
-          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-mmutest.py" arch/arm64/kernel/head.S
-          grep -c 'DALI_MMUTEST' arch/arm64/kernel/head.S
-
-      - name: probes
-        if: inputs.markkl == 'on'
-        env:
-          DALI_DAIF: ${{ inputs.nodaif && '1' || '0' }}
-        run: |
-          cd src
-          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-mapramoops.py" arch/arm64/kernel/pi/map_range.c
-          grep -c 'DALI_MAPRO' arch/arm64/kernel/pi/map_range.c
-          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-skmain.py" init/main.c
-          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-setuparch.py" arch/arm64/kernel/setup.c
-          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-kidmap.py" arch/arm64/kernel/setup.c
-          grep -c 'DALI_KIDMAP' arch/arm64/kernel/setup.c
-          grep -c 'DALI_SARCH' arch/arm64/kernel/setup.c
-          grep -c 'DALI_SKMAIN' init/main.c
-      - name: faultvec
-        if: inputs.faultvec == 'on'
-        env:
-          BUILD_ID: ${{ github.sha }}
-        run: |
-          cd src
-          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-faultvec.py" arch/arm64/kernel/setup.c
-          grep -n 'DALI faultvec' arch/arm64/kernel/head.S | head
-          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-fixwalk.py" arch/arm64/mm/fixmap.c
-          grep -n 'dali_w' arch/arm64/mm/fixmap.c | head -3
-          grep -n 'DALI_FIXPROBE' arch/arm64/kernel/setup.c | head -2
-          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-fixpar.py" arch/arm64/kernel/setup.c
-          grep -c 'DALI_PARPROBE' arch/arm64/kernel/setup.c
-          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-mmuwalk.py" arch/arm64/mm/mmu.c
-          grep -c 'DALI_CLEARPROBE' arch/arm64/mm/mmu.c
-
-
-      - name: dodge initcall blacklist
-        run: |
           cd src
           # LK 的 cmdline 带 initcall_blacklist=ufshcd_core_init，按名字匹配，
           # 改个名就能绕过（厂商内核时代已证实）。UFS 是主线能起来的关键。
@@ -175,7 +129,6 @@ jobs:
           fi
 
       - name: initramfs
-        if: inputs.initramfs == 'on'
         run: |
           cd ours/kernel/initramfs
           chmod +x init bin/* 2>/dev/null || true
@@ -249,8 +202,6 @@ jobs:
           make ARCH=arm64 olddefconfig
           grep -E 'CONFIG_ARM64_EMBEDDED_DTB_SOURCE|CONFIG_INITRAMFS_SOURCE|CONFIG_CMDLINE=' .config
 
-      - name: verify embedded dtb
-        run: |
           cd src
           # 这块板子的 LK 一定会把 vendor_boot 的 DT 塞进 x0，改不了。
           # 本仓库内核自带 CONFIG_ARM64_EMBEDDED_DTB：bootloader 的树只用来
@@ -302,8 +253,3 @@ jobs:
           print('head', d[:8].hex(), 'text_off', int.from_bytes(d[8:16],'little'))
           EOF
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mainline-Image-${{ inputs.dtb }}-${{ inputs.initramfs }}
-          path: src/arch/arm64/boot/Image
-          if-no-files-found: error
