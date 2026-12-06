@@ -40,7 +40,7 @@ ENTER_NEW = '''SYM_FUNC_START_LOCAL(__primary_switch)
 '''.format(fb=0xf100, fh=0xaec3, mb=0xe100, mh=0xaec1, b0=BID0, b1=BID1)
 
 VECTORS = '''
-	.pushsection .idmap.text, "a"
+	.pushsection .init.text, "ax"
 	.p2align 11
 SYM_CODE_START(dali_vectors)
 	.rept	16
@@ -50,9 +50,7 @@ SYM_CODE_START(dali_vectors)
 SYM_CODE_END(dali_vectors)
 
 SYM_CODE_START_LOCAL(dali_fault)
-	/* DALI faultvec: 本段在 .idmap.text，VA==PA，关 MMU 后仍可继续执行 */
-	msr	sctlr_el1, xzr
-	isb
+	/* DALI faultvec: 保持 MMU 开，0xaec00000 起由 patch-mapramoops 恒等映射 */
 	movz	x9, #0xf900
 	movk	x9, #0xaec3, lsl #16
 	mrs	x10, esr_el1
@@ -74,6 +72,7 @@ SYM_CODE_START_LOCAL(dali_fault)
 	str	x13, [x9, #24]
 	str	w14, [x9, #32]
 	dsb	sy
+	isb
 1:	wfe
 	b	1b
 SYM_CODE_END(dali_fault)
