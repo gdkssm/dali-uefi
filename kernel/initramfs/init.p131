@@ -1,0 +1,37 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin
+BB=/bin/busybox
+L() { echo "DALI-MARK: $*" > /dev/kmsg; }
+$BB mount -t proc none /proc 2>/dev/null
+$BB mount -t sysfs none /sys 2>/dev/null
+$BB mount -t devtmpfs none /dev 2>/dev/null
+$BB mount -t debugfs none /sys/kernel/debug 2>/dev/null
+L "=== P131 start $(uname -r)"
+REL=$($BB uname -r)
+$BB mkdir -p /lib/modules/$REL
+$BB ln -sfn /lib/modules/*.ko /lib/modules/$REL/ 2>/dev/null
+for f in /lib/modules/*.ko; do $BB ln -sfn $f /lib/modules/$REL/ 2>/dev/null; done
+for f in /lib/modules/*.ko; do
+  b=$($BB basename $f .ko)
+  $BB ln -sfn $f /lib/modules/$REL/$b.ko
+done
+
+MODS="tinysys-scmi mtk_tinysys_ipi miev ise_lpm mtk-ise-mailbox aee_aed irq-dbg mrdump blocktag mpbe ufs-mediatek-dbg phy-mtk-ufs ufs-mediatek-mod-ise"
+for m in $MODS; do
+  out=$($BB insmod /lib/modules/$m.ko 2>&1)
+  L "ins $m rc=$? $out"
+done
+$BB sleep 3
+[ -r /sys/kernel/debug/devices_deferred ] && L "deferred=$($BB cat /sys/kernel/debug/devices_deferred | $BB tr '\n\t' '| ')"
+for n in 16800000.ufsphy 16810000.ufshci; do
+  L "$n driver=$($BB readlink -f /sys/bus/platform/devices/$n/driver)"
+done
+L "bind_try=$($BB echo 16810000.ufshci > /sys/bus/platform/drivers/ufshcd-mtk/bind 2>&1)"
+$BB sleep 2
+L "blocks=$($BB ls /sys/class/block | $BB tr '\n' ' ')"
+L "parts=$($BB cat /proc/partitions | $BB tr '\n' ' ')"
+$BB grep -a 'ufs\|UFS\|ufshcd' /dev/kmsg > /dev/null 2>&1
+L "=== P131 bye"
+$BB sleep 2
+$BB sync
+$BB reboot -f

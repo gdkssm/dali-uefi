@@ -1,0 +1,48 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin
+BB=/bin/busybox
+L() { echo "DALI-MARK: $*" > /dev/kmsg; }
+# 单条 /dev/kmsg 写入 >1KB 会被丢弃 -> 长串按 800B 切片
+LC() {
+  i=1
+  while [ $i -le 4001 ]; do
+    c=$($BB echo "$2" | $BB cut -c${i}-$((i+799)))
+    [ -n "$c" ] && L "$1[$i] $c"
+    i=$((i+800))
+  done
+}
+$BB mount -t proc none /proc 2>/dev/null
+$BB mount -t sysfs none /sys 2>/dev/null
+$BB mount -t devtmpfs none /dev 2>/dev/null || $BB mdev -s
+$BB mount -t debugfs none /sys/kernel/debug 2>/dev/null
+L "=== P134 start $(uname -r)"
+
+MODS="mtk-mbox mtk-mbox-mailbox mtk_rpmsg_mbox tinysys-scmi mtk_tinysys_ipi \
+miev ise_lpm mtk-ise-mailbox aee_aed irq-dbg mrdump blocktag mpbe rpmb \
+ufs-mediatek-dbg phy-mtk-ufs ufs-mediatek-mod-ise rpmb-mtk \
+spmi-mtk-pmif mtk-pmic-wrap mt6363-regulator mt6316-regulator mt6373-regulator mt6379-regulator"
+for m in $MODS; do
+  out=$($BB insmod /lib/modules/$m.ko 2>&1)
+  L "ins $m rc=$? $out"
+done
+
+$BB sleep 4
+LC "drv_ufs" "$($BB ls /sys/bus/platform/drivers 2>/dev/null | $BB grep -i ufs | $BB tr '\n' ' ')"
+LC "drv_pmic" "$($BB ls /sys/bus/platform/drivers 2>/dev/null | $BB grep -iE 'pmic|spmi|regulator' | $BB tr '\n' ' ')"
+LC "spmi_dev" "$($BB ls /sys/bus/spmi/devices 2>/dev/null | $BB tr '\n' ' ')"
+for d in /sys/bus/spmi/devices/*/driver; do
+  [ -e "$d" ] || continue
+  L "spmi_drv $(dirname $d | $BB sed 's#.*/##') -> $($BB readlink -f $d 2>/dev/null | $BB sed 's#.*/##')"
+done
+LC "deferred" "$($BB cat /sys/kernel/debug/devices_deferred 2>/dev/null | $BB cut -c1-150 | $BB tr '\n' '|')"
+L "ufshci_drv=[$($BB ls -l /sys/bus/platform/devices/16810000.ufshci/driver 2>&1 | $BB sed 's/.*-> //')]"
+LC "regs" "$($BB ls /sys/class/regulator 2>/dev/null | $BB tr '\n' ' ')"
+L "blocks=$($BB ls /sys/class/block | $BB grep -vE 'ram|loop' | $BB tr '\n' ' ')"
+$BB echo 16810000.ufshci > /sys/bus/platform/drivers/ufshcd-mtk/bind 2>/dev/null
+L "bind_rc=$?"
+$BB dmesg | $BB grep -iE 'ufshci|ufshcd|spmi|pmic@4|vemc|6363' | $BB tail -20 | $BB cut -c1-200 | while read l; do L "K $l"; done
+L "blocks2=$($BB ls /sys/class/block | $BB grep -vE 'ram|loop' | $BB tr '\n' ' ')"
+L "=== P134 bye"
+$BB sleep 2
+$BB sync
+$BB reboot -f

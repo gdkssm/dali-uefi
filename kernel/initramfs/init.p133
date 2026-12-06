@@ -1,0 +1,45 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin
+BB=/bin/busybox
+L() { echo "DALI-MARK: $*" > /dev/kmsg; }
+$BB mount -t proc none /proc 2>/dev/null
+$BB mount -t sysfs none /sys 2>/dev/null
+$BB mount -t devtmpfs none /dev 2>/dev/null
+$BB mount -t debugfs none /sys/kernel/debug 2>/dev/null
+L "=== P133 start $(uname -r)"
+
+# p132 结论：ufshci 在等 /spmi@1c01a000/pmic@4/regulators/vemc —— PMIC 稳压器没起来。
+# 本轮：先按 p132 顺序把 UFS 闭包装完，再用名字扫 SPMI/PMIC/regulator 模块补供应商。
+MODS="mtk-mbox mtk-mbox-mailbox mtk_rpmsg_mbox tinysys-scmi mtk_tinysys_ipi \
+miev ise_lpm mtk-ise-mailbox aee_aed irq-dbg mrdump blocktag mpbe rpmb \
+ufs-mediatek-dbg phy-mtk-ufs ufs-mediatek-mod-ise rpmb-mtk"
+for m in $MODS; do
+  out=$($BB insmod /lib/modules/$m.ko 2>&1)
+  L "ins $m rc=$? $out"
+done
+
+L "nmods=$($BB ls /lib/modules/*.ko | $BB wc -l)"
+L "modlist=$($BB ls /lib/modules | $BB tr '\n' ' ')"
+
+for pat in spmi pmic regulator mt63 mt6; do
+  for f in $($BB ls /lib/modules/*.ko | $BB grep -i -- "$pat"); do
+    b=$($BB basename $f .ko)
+    case "$MODS $DONE" in *"$b"*) continue;; esac
+    out=$($BB insmod $f 2>&1)
+    L "reg $b rc=$? $out"
+    DONE="$DONE $b"
+  done
+done
+
+$BB sleep 4
+L "deferred=$($BB cat /sys/kernel/debug/devices_deferred 2>/dev/null | $BB tr '\n\t' '| ')"
+L "ufshci drv=[$($BB ls -l /sys/bus/platform/devices/16810000.ufshci/driver 2>&1 | $BB sed 's/.*-> //')]"
+L "vemc=[$($BB ls /sys/bus/platform/devices/16810000.ufshci/supplier:* 2>&1 | $BB tr '\n' ' ')]"
+L "blocks=$($BB ls /sys/class/block | $BB tr '\n' ' ')"
+$BB echo 16810000.ufshci > /sys/bus/platform/drivers/ufshcd-mtk/bind 2>/dev/null
+L "bind_rc=$?"
+$BB dmesg | $BB grep -iE 'ufs|ufshcd|vemc|spmi' | $BB tail -25 | while read l; do L "K $l"; done
+L "=== P133 bye"
+$BB sleep 2
+$BB sync
+$BB reboot -f

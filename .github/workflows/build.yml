@@ -1,0 +1,52 @@
+name: build-bootshim
+
+on:
+  push:
+    paths:
+      - 'bootshim/**'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      EXTRA_CFLAGS: ${{ vars.EXTRA_CFLAGS }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+
+      - name: Build payload
+        working-directory: bootshim
+        run: |
+          : > payload/dtb          # smoke test 占位，真机由主线构建注入
+          make CROSS=aarch64-linux-gnu- EXTRA_CFLAGS="$EXTRA_CFLAGS"
+
+      - name: Pack boot_b.img (needs stock template)
+        working-directory: bootshim
+        env:
+          STOCK_B64: ${{ secrets.STOCK_BOOT_B_B64 }}
+        run: |
+          echo "$STOCK_B64" | base64 -d > /tmp/stock_boot_b.img 2>/dev/null || true
+          if [ -s /tmp/stock_boot_b.img ]; then
+            cp ../_bundle/probe/mkboot2.py .
+            python3 mkboot2.py --stock /tmp/stock_boot_b.img --kernel Image \
+              --cmdline "console=tty0" -o boot_b.img
+            python3 ../_bundle/probe/make_digest.py boot_b.img >> digests.txt 2>/dev/null || md5sum boot_b.img > digests.txt
+          else
+            echo "no STOCK_BOOT_B_B64 secret -> only raw payload" > note.txt
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bootshim
+          path: |
+            bootshim/Image
+            bootshim/Image.gz
+            bootshim/boot_b.img
+            bootshim/digests.txt
+            bootshim/note.txt

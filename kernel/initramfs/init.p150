@@ -1,0 +1,82 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin
+BB=/bin/busybox
+L() {
+  echo "DALI-MARK: $*" > /dev/kmsg 2>/dev/null
+  echo "P150 $*" > /dev/pmsg0 2>/dev/null
+}
+SKIP='vcp|bq28z610|charger|battery|fuel|gauge|disp|drm|panel|cam|wlan|bt|audio|codec|sensor|touch|nfc|fing|usb|typec|pd_|flash|torch|leds|rt5133|rt6160|fan|thermal|mdp|mml|jpeg|venus|vcodec|gpu|mali|smmu|iommu'
+$BB mount -t proc none /proc 2>/dev/null
+$BB mount -t sysfs none /sys 2>/dev/null
+$BB mount -t devtmpfs none /dev 2>/dev/null || $BB mdev -s
+$BB mount -t debugfs none /sys/kernel/debug 2>/dev/null
+L "=== P150 start $(uname -r)"
+L "busybox=$($BB ls -l /bin/busybox 2>&1 | $BB cut -c1-40)"
+
+BASE="mtk-mbox mtk-mbox-mailbox mtk_rpmsg_mbox tinysys-scmi mtk_tinysys_ipi \
+miev ise_lpm mtk-ise-mailbox aee_aed irq-dbg mrdump blocktag mpbe rpmb \
+ufs-mediatek-dbg phy-mtk-ufs ufs-mediatek-mod-ise rpmb-mtk \
+pinctrl-mtk-v2 pinctrl-mt6991 spmi-mtk-pmif mtk-pmic-wrap mtk-spmi-pmic \
+mt6363-regulator mt6316-regulator mt6373-regulator mt6379-regulator mtk-spmi-pmic-adc"
+for m in $BASE; do $BB insmod /lib/modules/$m.ko 2>/dev/null; done
+
+for pass in 1 2 3 4; do
+  for f in /lib/modules/*.ko; do
+    b=$($BB basename $f .ko)
+    case "$b" in *vcp*) continue;; esac
+    $BB echo "$b" | $BB grep -qiE "$SKIP" && continue
+    u=$($BB echo $b | $BB tr '-' '_')
+    [ -e /sys/module/$u ] && continue
+    $BB insmod "$f" 2>/dev/null
+  done
+  [ -e /dev/sdc ] && break
+  $BB sleep 1
+done
+$BB sleep 2
+L "sdc=$([ -e /dev/sdc ] && echo yes || echo no) pass=$pass"
+
+BOOTB=""; MISC=""
+for d in /sys/class/block/sdc*; do
+  [ -e "$d/uevent" ] || continue
+  nm=$($BB grep PARTNAME $d/uevent | $BB cut -d= -f2)
+  [ "$nm" = "boot_b" ] && BOOTB=/dev/$($BB basename $d)
+  [ "$nm" = "misc" ]   && MISC=/dev/$($BB basename $d)
+done
+[ -z "$BOOTB" ] && [ -e /dev/sdc71 ] && BOOTB=/dev/sdc71
+L "bootb=[$BOOTB] misc=[$MISC]"
+
+POS=245760
+PL() {
+  [ -n "$BOOTB" ] && echo "$*" | $BB dd of="$BOOTB" bs=256 seek=$POS conv=notrunc 2>/dev/null
+  POS=$((POS + 1))
+  L "$*"
+}
+PL "P150 bootb=$BOOTB misc=$MISC"
+
+if [ -n "$BOOTB" ]; then
+  $BB dd if=$BOOTB of=/tmp/sb.bin bs=512 skip=32768 count=4 2>/dev/null
+  PL "sb_magic=$($BB od -An -tx1 -j 1080 -N 2 /tmp/sb.bin 2>/dev/null | $BB tr -d ' \n')"
+  $BB mkdir -p /newroot
+  $BB losetup -o 16777216 /dev/loop0 "$BOOTB" 2>/dev/null
+  PL "losetup rc=$?"
+  $BB mount -t ext4 -o ro /dev/loop0 /newroot 2>/dev/null
+  rc=$?
+  PL "mount rc=$rc"
+  if [ $rc -eq 0 ]; then
+    PL "rootfs=[$($BB ls /newroot | $BB tr '\n' ' ')]"
+    PL "init_x=$([ -x /newroot/init ] && echo yes || echo no)"
+    $BB umount /newroot
+  fi
+fi
+PL "P150 end"
+
+if [ -n "$MISC" ] && [ -f /misc_a.gz ]; then
+  $BB gunzip -c /misc_a.gz > /tmp/misc_a.img 2>/dev/null
+  if [ -s /tmp/misc_a.img ]; then
+    $BB dd if=/tmp/misc_a.img of="$MISC" bs=1M 2>/dev/null
+    L "misc restored"
+  fi
+fi
+$BB sync
+$BB sleep 1
+$BB reboot -f

@@ -1,0 +1,44 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin
+BB=/bin/busybox
+L() { echo "DALI-MARK: $*" > /dev/kmsg; }
+SKIP='vcp|bq28z610|charger|battery|fuel|gauge|disp|drm|panel|cam|wlan|bt|audio|codec|sensor|touch|nfc|fing|usb|typec|pd_|flash|torch|leds|rt5133|rt6160|fan|thermal|mdp|mml|jpeg|venus|vcodec|gpu|mali|smmu|iommu'
+$BB mount -t proc none /proc 2>/dev/null
+$BB mount -t sysfs none /sys 2>/dev/null
+$BB mount -t devtmpfs none /dev 2>/dev/null || $BB mdev -s
+$BB mount -t debugfs none /sys/kernel/debug 2>/dev/null
+L "=== P142 start $(uname -r)"
+
+BASE="mtk-mbox mtk-mbox-mailbox mtk_rpmsg_mbox tinysys-scmi mtk_tinysys_ipi \
+miev ise_lpm mtk-ise-mailbox aee_aed irq-dbg mrdump blocktag mpbe rpmb \
+ufs-mediatek-dbg phy-mtk-ufs ufs-mediatek-mod-ise rpmb-mtk \
+pinctrl-mtk-v2 pinctrl-mt6991 spmi-mtk-pmif mtk-pmic-wrap mtk-spmi-pmic \
+mt6363-regulator mt6316-regulator mt6373-regulator mt6379-regulator mtk-spmi-pmic-adc"
+for m in $BASE; do $BB insmod /lib/modules/$m.ko 2>/dev/null; done
+
+found=""
+for pass in 1 2 3 4 5; do
+  ok=0; bad=0
+  for f in /lib/modules/*.ko; do
+    b=$($BB basename $f .ko)
+    case "$b" in *vcp*) continue;; esac
+    $BB echo "$b" | $BB grep -qiE "$SKIP" && continue
+    u=$($BB echo $b | $BB tr '-' '_')
+    [ -e /sys/module/$u ] && continue
+    if $BB insmod "$f" 2>/dev/null; then ok=$((ok+1)); else bad=$((bad+1)); fi
+  done
+  found=$($BB ls /sys/class/block 2>/dev/null | $BB grep -vE 'ram|loop' | $BB tr '\n' ' ')
+  L "pass$pass ok=$ok fail=$bad blocks=[$found]"
+  [ -n "$found" ] && break
+  $BB sleep 1
+done
+
+$BB sleep 2
+L "deferred=$($BB cat /sys/kernel/debug/devices_deferred 2>/dev/null | $BB cut -c1-90 | $BB tr '\n' '|')"
+L "ufshci_drv=[$($BB ls -l /sys/bus/platform/devices/16810000.ufshci/driver 2>&1 | $BB sed 's/.*-> //')]"
+L "blocks=$($BB ls /sys/class/block | $BB grep -vE 'ram|loop' | $BB tr '\n' ' ')"
+L "parts=$($BB grep -E 'sd|ufs|mmcblk' /proc/partitions | $BB head -12 | $BB tr '\n' ' ')"
+L "=== P142 bye"
+$BB sleep 3
+$BB sync
+$BB reboot -f

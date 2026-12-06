@@ -1,0 +1,23 @@
+
+# dali: UFS M-PHY（defconfig 默认没开，UFS 起不来）
+CONFIG_PHY_MTK_UFS=y
+# dali: 关掉 early_memtest（整片 12GB DDR 逐字节测试，几十秒以上，被 watchdog 打死）
+# CONFIG_MEMTEST is not set
+# dali: ID_AA64MMFR0.PARange=0b0010 → 硬件只支持 40bit PA（1TB）。
+# defconfig 默认 PA_BITS=48，__cpu_setup 里 PARange < 配置值会直接跳
+# __no_granule_support 死循环（不 panic、无日志、只能等 WDT）——正好对上
+# “开 MMU 后就没了”。必须降到 40。
+CONFIG_ARM64_PA_BITS_40=y
+# CONFIG_ARM64_PA_BITS_48 is not set
+# CONFIG_ARM64_PA_BITS_52 is not set
+# dali: 与安卓 6.6.118 一致用 39bit VA（安卓实测能跑：4K/VA39/PA48）。
+# 7.3 defconfig 是 VA_BITS=48，KIMAGE_VADDR/页表级数/idmap 布局全不同，
+# 开 MMU 后静默停机正好对得上。
+CONFIG_ARM64_VA_BITS_39=y
+# CONFIG_ARM64_VA_BITS_48 is not set
+# CONFIG_ARM64_VA_BITS_52 is not set
+# dali: 安卓 6.6 用 # CONFIG_ARM64_BTI_KERNEL is not set，我们 7.3 默认开了。
+# 开 BTI 后 __cpu_setup 会置 SCTLR_EL1.BT0/BT1，紧接着 head.S 的
+# `br x8` 是间接跳转，落点没有 BTI 着陆垫就抛 BTI 异常——此时 VBAR_EL1
+# 还是 LK 的无效值，既不 panic 也没有 printk，只能等 WDT。与现象完全一致。
+# CONFIG_ARM64_BTI_KERNEL is not set

@@ -1,0 +1,43 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin
+BB=/bin/busybox
+L() { echo "DALI-MARK: $*" > /dev/kmsg; }
+LC() {
+  i=1
+  while [ $i -le 4001 ]; do
+    c=$($BB echo "$2" | $BB cut -c${i}-$((i+799)))
+    [ -n "$c" ] && L "$1[$i] $c"
+    i=$((i+800))
+  done
+}
+$BB mount -t proc none /proc 2>/dev/null
+$BB mount -t sysfs none /sys 2>/dev/null
+$BB mount -t devtmpfs none /dev 2>/dev/null || $BB mdev -s
+$BB mount -t debugfs none /sys/kernel/debug 2>/dev/null
+L "=== P138 start $(uname -r)"
+
+# p137：81 个 regulator 起来了（含 mt6363_vemc），ufshci 的新缺口是
+# /dvfsrc@1c013000/dvfsrc-vcore —— 补 DVFSRC 一组模块。
+MODS="mtk-mbox mtk-mbox-mailbox mtk_rpmsg_mbox tinysys-scmi mtk_tinysys_ipi \
+miev ise_lpm mtk-ise-mailbox aee_aed irq-dbg mrdump blocktag mpbe rpmb \
+ufs-mediatek-dbg phy-mtk-ufs ufs-mediatek-mod-ise rpmb-mtk \
+pinctrl-mtk-v2 pinctrl-mt6991 spmi-mtk-pmif mtk-pmic-wrap mtk-spmi-pmic \
+mt6363-regulator mt6316-regulator mt6373-regulator mt6379-regulator mtk-spmi-pmic-adc \
+mtk-emi emi mtk-dvfsrc mtk-dvfsrc-helper mtk-dvfsrc-regulator mtk-dvfsrc-devfreq"
+for m in $MODS; do
+  out=$($BB insmod /lib/modules/$m.ko 2>&1)
+  L "ins $m rc=$? $out"
+done
+
+$BB sleep 5
+$BB dmesg | $BB grep -i 'Unknown symbol' | $BB tail -6 | $BB cut -c1-170 | while read l; do L "U $l"; done
+LC "deferred" "$($BB cat /sys/kernel/debug/devices_deferred 2>/dev/null | $BB cut -c1-150 | $BB tr '\n' '|')"
+L "vcore=[$($BB ls -l /sys/bus/platform/devices/dvfsrc@1c013000/regulator/dvfsrc-vcore 2>&1 | $BB tail -1)]"
+L "nregs=$($BB ls /sys/class/regulator 2>/dev/null | $BB wc -l)"
+L "ufshci_drv=[$($BB ls -l /sys/bus/platform/devices/16810000.ufshci/driver 2>&1 | $BB sed 's/.*-> //')]"
+L "blocks=$($BB ls /sys/class/block | $BB grep -vE 'ram|loop' | $BB tr '\n' ' ')"
+L "parts=$($BB cat /proc/partitions | $BB tail -5 | $BB tr '\n' ' ')"
+L "=== P138 bye"
+$BB sleep 2
+$BB sync
+$BB reboot -f

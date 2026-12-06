@@ -1,0 +1,30 @@
+#!/bin/busybox sh
+# DALI mainline 7.3 早期启动探针（p145）
+# 目标：如果内核能跑到用户态，就把关键信息打进内核环形缓冲，
+#       然后主动强制 panic → pstore 会保存 dmesg record，Android 启动后仍可读。
+export PATH=/bin:/sbin
+BB=/bin/busybox
+L() { $BB echo "DALI-73-MARK: $*" > /dev/kmsg; }
+
+$BB mount -t proc proc /proc 2>/dev/null
+$BB mount -t sysfs sys /sys 2>/dev/null
+$BB mount -t devtmpfs dev /dev 2>/dev/null
+$BB mkdir -p /dev/pts /tmp /run
+
+L "PROBE start"
+L "uname=$($BB uname -a 2>&1)"
+L "version=$(head -1 /proc/version 2>&1)"
+L "cmdline=$($BB cat /proc/cmdline 2>&1)"
+L "dtmodel=$($BB cat /proc/device-tree/model 2>&1)"
+L "mem=$($BB grep MemTotal /proc/meminfo 2>&1)"
+L "blocks=$($BB ls /sys/class/block 2>&1 | $BB tr '\n' ' ')"
+L "cpu=$($BB grep -c ^processor /proc/cpuinfo 2>&1)"
+L "PROBE done, forcing panic to persist log"
+
+$BB sleep 1
+# 强制 panic：pstore ramoops 会在 panic 时把 dmesg 落到 record 区（Android 启动不清它）
+$BB echo 1 > /proc/sys/kernel/panic_on_oops 2>/dev/null
+$BB echo c > /proc/sysrq-trigger 2>/dev/null
+$BB sleep 5
+# 兜底：sysrq 不可用时直接重启
+$BB reboot -f

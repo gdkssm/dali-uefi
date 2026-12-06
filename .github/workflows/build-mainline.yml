@@ -1,0 +1,296 @@
+name: build-mainline-mt6991
+run-name: mainline ${{ inputs.dtb }} ${{ inputs.initramfs }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      dtb:
+        description: 'dts basename under arch/arm64/boot/dts/mediatek'
+        required: true
+        default: 'mt6991-xiaomi-dali'
+      initramfs:
+        description: 'embed our busybox rootfs from kernel/initramfs'
+        required: true
+        default: "on"
+        type: choice
+        options: ["on", "off"]
+      nokaslr:
+        description: '关闭 KASLR（排 early_map_kernel 里的重定位）'
+        required: false
+        default: "off"
+        type: choice
+        options: ["on", "off"]
+      faultvec:
+        description: 'faultvec：开 MMU 前装裸异常向量，异常时关 MMU 把 ESR/FAR 写进 ramoops'
+        required: false
+        default: "off"
+        type: choice
+        options: ["on", "off"]
+      tune:
+        description: 'config 变体（加速编译后的假设开关）'
+        required: false
+        default: "base"
+        type: choice
+        options: ["base", "lse", "nobti", "lse_nobti", "pseudo_nmi",
+                  "skip_finalise", "skip_bootmode", "skip_inittask", "skip_all3"]
+      marks4:
+        description: '面包屑 v4（__enable_mmu 内部打点）'
+        required: false
+        default: "off"
+        type: choice
+        options: ["on", "off"]
+      rdinit:
+        description: 'rdinit= passed to kernel (/nope forces early panic to land a pstore record)'
+        required: false
+        default: '/init'
+      nodaif:
+        description: 'keep DAIF masked in setup_arch'
+        type: boolean
+        default: false
+      markkl:
+        description: 'mm_init 标记（线性映射已就绪，验证是否进入 C 阶段）'
+        required: false
+        default: "off"
+        type: choice
+        options: ["on", "off"]
+      mmutest:
+        description: 'MMU 开关前后 ramoops 可写性测试'
+        required: false
+        default: "off"
+        type: choice
+        options: ["on", "off"]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ours
+
+      - name: deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm bc bison flex libelf-dev libssl-dev cpio rsync ccache
+
+      - name: clone upstream
+        run: |
+          for i in 1 2 3; do
+            git clone --depth 1 -b linux-7.3 https://github.com/liudaoziwa/mainline-mt6991.git src && break
+            sleep 10
+          done
+          find src -name '*.sh' -exec chmod +x {} +
+          chmod +x src/scripts/* 2>/dev/null || true
+          ls src/build.sh src/rmx6688.fragment
+
+      - name: install dali dts
+        run: |
+          cp ours/kernel/dts/*.dts ours/kernel/dts/*.dtsi src/arch/arm64/boot/dts/mediatek/
+          cd src/arch/arm64/boot/dts/mediatek
+          sed -i 's#^\(dtb-\$(CONFIG_ARCH_MEDIATEK)\) += mt6991-realme-rmx6688.dtb#\1 += mt6991-realme-rmx6688.dtb mt6991-xiaomi-dali.dtb#' Makefile
+          grep -n 'mt6991' Makefile | head
+
+
+
+
+      - name: tune-skip
+        if: startsWith(inputs.tune, 'skip')
+        env:
+          TUNE: ${{ inputs.tune }}
+        run: |
+          cd src
+          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-skip.py"
+      - name: marks4
+        if: inputs.marks4 == 'on'
+        env:
+          BUILD_ID: ${{ github.sha }}
+        run: |
+          cd src
+          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-marks4.py"
+
+
+
+      - name: markkl
+        if: inputs.markkl == 'on'
+        run: |
+          cd src
+          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-markkl.py" init/main.c
+
+      - name: mmutest
+        if: inputs.mmutest == 'on'
+        run: |
+          cd src
+          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-mmutest.py" arch/arm64/kernel/head.S
+          grep -c 'DALI_MMUTEST' arch/arm64/kernel/head.S
+
+      - name: probes
+        if: inputs.markkl == 'on'
+        env:
+          DALI_DAIF: ${{ inputs.nodaif && '1' || '0' }}
+        run: |
+          cd src
+          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-mapramoops.py" arch/arm64/kernel/pi/map_range.c
+          grep -c 'DALI_MAPRO' arch/arm64/kernel/pi/map_range.c
+          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-skmain.py" init/main.c
+          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-setuparch.py" arch/arm64/kernel/setup.c
+          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-fixmark.py" arch/arm64/include/asm/fixmap.h arch/arm64/kernel/setup.c
+          grep -c 'DALI_FIXMARK' arch/arm64/kernel/setup.c
+          grep -c 'DALI_SARCH' arch/arm64/kernel/setup.c
+          grep -c 'DALI_SKMAIN' init/main.c
+      - name: faultvec
+        if: inputs.faultvec == 'on'
+        env:
+          BUILD_ID: ${{ github.sha }}
+        run: |
+          cd src
+          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-faultvec.py"
+          grep -n 'DALI faultvec' arch/arm64/kernel/head.S | head
+
+
+      - name: dodge initcall blacklist
+        run: |
+          cd src
+          # LK 的 cmdline 带 initcall_blacklist=ufshcd_core_init，按名字匹配，
+          # 改个名就能绕过（厂商内核时代已证实）。UFS 是主线能起来的关键。
+          F=drivers/ufs/core/ufshcd.c
+          if [ -f $F ]; then
+            sed -i 's/\bufshcd_core_init\b/ufshcd_core_init_dali/g' $F
+            grep -n 'ufshcd_core_init' $F | head
+          else
+            grep -rl 'module_init(ufshcd_core_init)' drivers/ufs/ | head
+          fi
+
+      - name: initramfs
+        if: inputs.initramfs == 'on'
+        run: |
+          cd ours/kernel/initramfs
+          chmod +x init bin/* 2>/dev/null || true
+          find . -print0 | cpio --null -o -H newc --owner=0:0 2>/dev/null | gzip -9 > /tmp/initramfs.cpio.gz
+          ls -l /tmp/initramfs.cpio.gz
+
+      - name: config
+        run: |
+          cd src
+          export ARCH=arm64
+          cp arch/arm64/configs/defconfig out.config
+          sed -e "s#^CONFIG_ARM64_EMBEDDED_DTB_SOURCE=.*#CONFIG_ARM64_EMBEDDED_DTB_SOURCE=\"arch/arm64/boot/dts/mediatek/${{ inputs.dtb }}.dtb\"#" \
+              -e "s#^CONFIG_CMDLINE=.*#CONFIG_CMDLINE=\"console=tty0 ignore_loglevel no_console_suspend panic=0 nokaslr clk_ignore_unused pd_ignore_unused printk.devkmsg=on sysrq_always_enabled=1 log_buf_len=8M hung_task_panic=1 hung_task_timeout_secs=20\"#" \
+              rmx6688.fragment > /tmp/frag.config
+          # rdinit 由输入控制：/nope 时内核找不到 init，会主动 panic → pstore record 落盘（唯一能看见的黑盒通道）
+          sed -i "s#^CONFIG_CMDLINE=\"\(.*\)\"\$#CONFIG_CMDLINE=\"\1 rdinit=${{ inputs.rdinit }}\"#" /tmp/frag.config
+          echo "CONFIG_CMDLINE_BOOL=y" >> /tmp/frag.config
+          # 🔴 必须 FORCE 而不是 FROM_BOOTLOADER：LK 不传 earlycon/console/ramoops 参数，
+          #    FROM_BOOTLOADER 会让上面的 CONFIG_CMDLINE 完全失效 → 0 printk、0 ramoops、WDT 复位。
+          echo "CONFIG_CMDLINE_FORCE=y" >> /tmp/frag.config
+          echo "# CONFIG_CMDLINE_FROM_BOOTLOADER is not set" >> /tmp/frag.config
+          echo "# CONFIG_CMDLINE_EXTEND is not set" >> /tmp/frag.config
+          echo "CONFIG_DEBUG_INFO_NONE=y" >> /tmp/frag.config
+          echo "CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y" >> /tmp/frag.config
+          # 与安卓 6.6.118（4K/VA39/3级页表）对齐：VA48 会让 early_map_kernel
+          # 的 root_level、KIMAGE_VADDR、T1SZ 全部不同。
+          echo "CONFIG_ARM64_VA_BITS_39=y" >> /tmp/frag.config
+          echo "CONFIG_ARM64_VA_BITS=39" >> /tmp/frag.config
+          echo "# CONFIG_ARM64_VA_BITS_48 is not set" >> /tmp/frag.config
+          echo "# CONFIG_ARM64_VA_BITS_52 is not set" >> /tmp/frag.config
+          # 安卓 6.6 全是 not set：BTI 会置 SCTLR_EL1.BT0/BT1 并把 text 标 PTE_GP，
+          # 紧随其后的 `br x8` 是间接跳转；此时 VBAR_EL1 还是 LK 的无效值，跳飞=静默。
+          echo "# CONFIG_ARM64_BTI_KERNEL is not set" >> /tmp/frag.config
+          # 7.3 新增、6.6 没有的 CPU 特性，都在 __cpu_setup/map_kernel 早期路径上。
+          echo "# CONFIG_ARM64_GCS is not set" >> /tmp/frag.config
+          echo "# CONFIG_ARM64_POE is not set" >> /tmp/frag.config
+          echo "# CONFIG_ARM64_HAFT is not set" >> /tmp/frag.config
+          # p186: 7.3 新增、6.6 没有；SME/SVE 的早期初始化在 __cpu_setup 之后
+          echo "# CONFIG_ARM64_SME is not set" >> /tmp/frag.config
+          echo "# CONFIG_ARM64_SVE is not set" >> /tmp/frag.config
+          # p191: 裁剪掉与“过 MMU”无关的大子系统，缩短全量编译时间
+          # p194: MTK 私有驱动（eccci/conninfra/gen4m）仍用 6.6 API，7.3 编译不过，先全关
+          for k in DRM SOUND MEDIA_SUPPORT BT CFG80211 MAC80211 WLAN NFC IIO INFINIBAND MTK_COMBO MTK_ECCCI_DRIVER MTK_CCCI_DEVICES; do
+            echo "# CONFIG_${k} is not set" >> /tmp/frag.config
+          done
+          # p191: 变体开关
+          case "${{ inputs.tune }}" in
+            lse) echo "CONFIG_ARM64_USE_LSE_ATOMICS=y" >> /tmp/frag.config ;;
+            nobti) echo "# CONFIG_ARM64_BTI is not set" >> /tmp/frag.config ;;
+            lse_nobti) echo "CONFIG_ARM64_USE_LSE_ATOMICS=y" >> /tmp/frag.config
+                       echo "# CONFIG_ARM64_BTI is not set" >> /tmp/frag.config ;;
+            pseudo_nmi) echo "CONFIG_ARM64_PSEUDO_NMI=y" >> /tmp/frag.config ;;
+          esac
+          # p190: 6.6.118 里 PAN/SW_TTBR0_PAN 都是 y，7.3 没开，先对齐
+          echo "CONFIG_ARM64_PAN=y" >> /tmp/frag.config
+          echo "CONFIG_ARM64_SW_TTBR0_PAN=y" >> /tmp/frag.config
+          echo "CONFIG_PSTORE=y" >> /tmp/frag.config
+          echo "CONFIG_PSTORE_RAM=y" >> /tmp/frag.config
+          echo "CONFIG_PSTORE_CONSOLE=y" >> /tmp/frag.config
+          echo "# CONFIG_RELOCATABLE is not set" >> /tmp/frag.config
+          echo "# CONFIG_RANDOMIZE_BASE is not set" >> /tmp/frag.config
+          if [ "${{ inputs.nokaslr }}" = "on" ]; then
+            echo "# CONFIG_RANDOMIZE_BASE is not set" >> /tmp/frag.config
+          fi
+          if [ "${{ inputs.initramfs }}" = "on" ]; then
+            echo "CONFIG_INITRAMFS_SOURCE=\"/tmp/initramfs.cpio.gz\"" >> /tmp/frag.config
+            echo "CONFIG_INITRAMFS_FORCE=y" >> /tmp/frag.config
+          fi
+          grep -E 'EMBEDDED_DTB_SOURCE|CMDLINE=' /tmp/frag.config
+          bash scripts/kconfig/merge_config.sh -m -O . out.config /tmp/frag.config
+          make ARCH=arm64 olddefconfig
+          grep -E 'CONFIG_ARM64_EMBEDDED_DTB_SOURCE|CONFIG_INITRAMFS_SOURCE|CONFIG_CMDLINE=' .config
+
+      - name: verify embedded dtb
+        run: |
+          cd src
+          # 这块板子的 LK 一定会把 vendor_boot 的 DT 塞进 x0，改不了。
+          # 本仓库内核自带 CONFIG_ARM64_EMBEDDED_DTB：bootloader 的树只用来
+          # 填充 memblock（真实内存分布），随后 setup_embedded_fdt() 换成
+          # 内嵌的 dali DTB，/chosen 与 reserved-memory 全用我们的。
+          # 所以千万不要动 head.S 的 x21 —— 置零会让 memblock 空掉，直接无日志死机。
+          grep -E '^CONFIG_ARM64_EMBEDDED_DTB=|^CONFIG_ARM64_EMBEDDED_DTB_SOURCE=' .config
+          grep -E '^CONFIG_CMDLINE_FORCE=' .config || echo 'CMDLINE_FORCE 未设置（用 bootloader/dts 的 cmdline）'
+
+      - name: ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ inputs.dtb }}-${{ inputs.initramfs }}-${{ hashFiles('kernel/rmx6688.fragment') }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ inputs.dtb }}-${{ inputs.initramfs }}-${{ hashFiles('kernel/rmx6688.fragment') }}-
+            ccache-${{ inputs.dtb }}-${{ inputs.initramfs }}-
+            ccache-
+
+      - name: build
+        run: |
+          cd src
+          export ARCH=arm64
+          export CCACHE_DIR=$HOME/.ccache
+          export CCACHE_MAXSIZE=3G
+          export CCACHE_COMPRESS=1
+          export CCACHE_SLOPPINESS=time_macros,include_file_ctime,include_file_mtime
+          # 只编这一块板子的 dtb（make dtbs 会把 mediatek 全部 dtb 编一遍）
+          make -j$(nproc) dtbs LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" 2>&1 | tail -20
+          ls -l arch/arm64/boot/dts/mediatek/${{ inputs.dtb }}.dtb
+          set -o pipefail
+          if ! make -j$(nproc) Image LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" > /tmp/b.log 2>&1; then
+            tail -40 /tmp/b.log
+            echo "===== error ====="
+            grep -n -i -E ': error:|Error [0-9]|warning: .*head\.S' /tmp/b.log | head -40
+            exit 1
+          fi
+          tail -20 /tmp/b.log
+          ccache -s | head -12
+          ls -l arch/arm64/boot/Image
+
+      - name: check
+        run: |
+          cd src
+          md5sum arch/arm64/boot/Image
+          du -h arch/arm64/boot/Image
+          python3 - <<'EOF'
+          d=open('arch/arm64/boot/Image','rb').read(64)
+          print('head', d[:8].hex(), 'text_off', int.from_bytes(d[8:16],'little'))
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mainline-Image-${{ inputs.dtb }}-${{ inputs.initramfs }}
+          path: src/arch/arm64/boot/Image
+          if-no-files-found: error

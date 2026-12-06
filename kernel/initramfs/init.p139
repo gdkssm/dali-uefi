@@ -1,0 +1,38 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin
+BB=/bin/busybox
+L() { echo "DALI-MARK: $*" > /dev/kmsg; }
+$BB mount -t proc none /proc 2>/dev/null
+$BB mount -t sysfs none /sys 2>/dev/null
+$BB mount -t devtmpfs none /dev 2>/dev/null || $BB mdev -s
+$BB mount -t debugfs none /sys/kernel/debug 2>/dev/null
+L "=== P139 start $(uname -r)"
+
+BASE="mtk-mbox mtk-mbox-mailbox mtk_rpmsg_mbox tinysys-scmi mtk_tinysys_ipi \
+miev ise_lpm mtk-ise-mailbox aee_aed irq-dbg mrdump blocktag mpbe rpmb \
+ufs-mediatek-dbg phy-mtk-ufs ufs-mediatek-mod-ise rpmb-mtk \
+pinctrl-mtk-v2 pinctrl-mt6991 spmi-mtk-pmif mtk-pmic-wrap mtk-spmi-pmic \
+mt6363-regulator mt6316-regulator mt6373-regulator mt6379-regulator mtk-spmi-pmic-adc"
+for m in $BASE; do $BB insmod /lib/modules/$m.ko 2>/dev/null; done
+
+# 逐个试 DVFSRC 依赖，失败就打印该模块的 Unknown symbol
+for m in emi emi-mpu emi-slb mtk-emi mtk-dvfsrc mtk-dvfsrc-helper mtk-dvfsrc-regulator mtk-dvfsrc-devfreq; do
+  [ -e /lib/modules/$m.ko ] || { L "miss $m"; continue; }
+  out=$($BB insmod /lib/modules/$m.ko 2>&1); rc=$?
+  L "ins $m rc=$rc $out"
+  if [ $rc -ne 0 ]; then
+    u=$($BB echo $m | $BB tr '-' '_')
+    $BB dmesg | $BB grep -i "$u" | $BB grep -i 'Unknown symbol' | $BB tail -4 | \
+      $BB sed 's/.*Unknown symbol //' | while read l; do L "  chain $m <- $l"; done
+  fi
+done
+
+$BB sleep 4
+L "vcore=[$($BB ls /sys/bus/platform/devices/dvfsrc@1c013000/regulator/ 2>&1 | $BB tr '\n' ' ')]"
+L "deferred=$($BB cat /sys/kernel/debug/devices_deferred 2>/dev/null | $BB cut -c1-100 | $BB tr '\n' '|')"
+L "ufshci_drv=[$($BB ls -l /sys/bus/platform/devices/16810000.ufshci/driver 2>&1 | $BB sed 's/.*-> //')]"
+L "blocks=$($BB ls /sys/class/block | $BB grep -vE 'ram|loop' | $BB tr '\n' ' ')"
+L "=== P139 bye"
+$BB sleep 2
+$BB sync
+$BB reboot -f

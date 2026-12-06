@@ -1,0 +1,32 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin
+BB=/bin/busybox
+L() { echo "DALI-MARK: $*" > /dev/kmsg; }
+$BB mount -t proc none /proc 2>/dev/null
+$BB mount -t sysfs none /sys 2>/dev/null
+$BB mount -t devtmpfs none /dev 2>/dev/null
+$BB mount -t debugfs none /sys/kernel/debug 2>/dev/null
+L "=== P132 start $(uname -r)"
+
+# p131 缺口：mtk_tinysys_ipi 要 mtk_mbox_*/mtk_rpmsg_*（mtk-mbox 系），
+# ufs-mediatek-mod-ise 要 rpmb_dev_register（rpmb.ko）。按提供者在前重排。
+MODS="mtk-mbox mtk-mbox-mailbox mtk_rpmsg_mbox tinysys-scmi mtk_tinysys_ipi \
+miev ise_lpm mtk-ise-mailbox aee_aed irq-dbg mrdump blocktag mpbe rpmb rpmb-mtk \
+ufs-mediatek-dbg phy-mtk-ufs ufs-mediatek-mod-ise"
+for m in $MODS; do
+  out=$($BB insmod /lib/modules/$m.ko 2>&1)
+  L "ins $m rc=$? $out"
+done
+$BB sleep 3
+L "deferred=$($BB cat /sys/kernel/debug/devices_deferred 2>/dev/null | $BB tr '\n\t' '| ')"
+for n in 16800000.ufsphy 16810000.ufshci; do
+  L "$n drv=[$($BB ls -l /sys/bus/platform/devices/$n/driver 2>&1 | $BB sed 's/.*-> //')]"
+done
+L "clk=[$($BB cat /sys/kernel/debug/clk/clk_summary 2>/dev/null | $BB grep -i ufs | $BB tr -s ' ' | $BB tr '\n' '|')]"
+L "blocks=$($BB ls /sys/class/block | $BB tr '\n' ' ')"
+L "parts=$($BB cat /proc/partitions | $BB tr '\n' ' ')"
+$BB dmesg | $BB grep -iE 'ufs|ufshcd|scsi' | $BB tail -25 | while read l; do L "K $l"; done
+L "=== P132 bye"
+$BB sleep 2
+$BB sync
+$BB reboot -f

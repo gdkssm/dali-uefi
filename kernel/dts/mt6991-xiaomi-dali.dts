@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/*
+ * Xiaomi Redmi K80 Ultra (dali) -- MT6991 (Dimensity 9400+), 16 GB LPDDR5X.
+ *
+ * 只描述启动到用户态所必需的东西：
+ *   - SoC 级 mt6991.dtsi（含 UFS host、topckgen、ufscfg_ao、uart0）
+ *   - memory：先只声明 8 GB，避开 DDR 顶部由 ATF/TEE 占用的区域
+ *   - 无显示、无 PMIC、无 reserved-memory 固定保留（dali 的 vendor DT 里
+ *     也没有静态 no-map 区）
+ *
+ * 早期日志通道是 pstore/ramoops：重启回 Android 后读
+ * /sys/fs/pstore/console-ramoops-0。
+ */
+
+/dts-v1/;
+
+#include "mt6991.dtsi"
+
+/ {
+	model = "Xiaomi Redmi K80 Ultra (dali)";
+	compatible = "xiaomi,dali", "mediatek,mt6991";
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+
+		/* head.S 被 patch 成忽略 LK 的 DTB，LK 拼在 chosen/bootargs 里的
+		 * console=tty0 / ramoops / initcall_blacklist 全都拿不到了，
+		 * 所以这里自带一份：日志上屏 + ramoops。 */
+		bootargs = "console=tty0 ignore_loglevel loglevel=8 keep_bootcon nokaslr panic=10 rdinit=/daliinit ramoops.mem_address=0xaec00000 ramoops.mem_size=0x410000 ramoops.console_size=0x200000 ramoops.record_size=0x100000 ramoops.pmsg_size=0x10000";
+
+		/* LK 已经把 fb 画好并传了 console=tty0；
+		 * 给内核一个 simple-framebuffer，日志就能直接上屏，
+		 * 不依赖 pstore/串口。参数取自本机
+		 * /proc/device-tree/chosen/atag,videolfb-fb_base_l = 0xfc990000
+		 * 与 wm size 1280x2772（stride 5120）。 */
+		framebuffer0: framebuffer@fc990000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0xfc990000 0x0 0x0d8a800>;
+			width = <1280>;
+			height = <2772>;
+			stride = <5120>;
+			format = "a8r8g8b8";
+		};
+	};
+
+	memory@80000000 {
+		device_type = "memory";
+		/* 8 GB: 0x80000000 - 0x280000000 */
+		reg = <0x0 0x80000000 0x2 0x00000000>;
+	};
+
+	/* vendor DT 的 mtdoops_pmsg@aec00000，作为 pstore 日志区 */
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		ramoops@aec00000 {
+			compatible = "ramoops";
+			reg = <0x0 0xaec00000 0x0 0x410000>;
+			console-size = <0x200000>;
+			record-size = <0x100000>;
+			/* pmsg 通道：Android 启动后的 printk 不会覆盖它，
+			 * B 槽的 init 把 dmesg 写进来，回 A 后可读 /dev/pmsg0 备份 */
+			pmsg-size = <0x10000>;
+		};
+
+		/* mt6991.dtsi 需要此标签；GPU 本阶段不用 */
+		gpueb_shared: gpueb-shared@ad000000 {
+			reg = <0x0 0xad000000 0x0 0x100000>;
+			no-map;
+		};
+
+#include "mt6991-xiaomi-dali-resmem.dtsi"
+	};
+
+	/* mt6991.dtsi 引用 &vlp_cksys（UFS/SCP 用的低速时钟） */
+	vlp_cksys: syscon@1c016000 {
+		compatible = "mediatek,mt6991-vlp_cksys", "syscon";
+		reg = <0x0 0x1c016000 0x0 0x1000>;
+		#clock-cells = <1>;
+	};
+};
+
+/* mt6991.dtsi 的 dsi0_out 引用 &panel0_in；dali 暂不启用显示，给个空面板节点 */
+&dsi0 {
+	status = "disabled";
+
+	panel0: panel@0 {
+		compatible = "panel-dsi-cm";
+		reg = <0>;
+
+		port {
+			panel0_in: endpoint {
+				remote-endpoint = <&dsi0_out>;
+			};
+		};
+	};
+};
+
+/* dali 未接调试串口：UART0 的时钟/pinmux 由 MTK 私有驱动控制，
+ * 8250 直接 probe 会写未上电的 UART 寄存器把总线挂死（静默 + WDT），
+ * 因此显式关掉，日志只走 ramoops。 */
+&uart0 {
+	status = "disabled";
+};

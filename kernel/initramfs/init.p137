@@ -1,0 +1,41 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin
+BB=/bin/busybox
+L() { echo "DALI-MARK: $*" > /dev/kmsg; }
+LC() {
+  i=1
+  while [ $i -le 4001 ]; do
+    c=$($BB echo "$2" | $BB cut -c${i}-$((i+799)))
+    [ -n "$c" ] && L "$1[$i] $c"
+    i=$((i+800))
+  done
+}
+$BB mount -t proc none /proc 2>/dev/null
+$BB mount -t sysfs none /sys 2>/dev/null
+$BB mount -t devtmpfs none /dev 2>/dev/null || $BB mdev -s
+$BB mount -t debugfs none /sys/kernel/debug 2>/dev/null
+L "=== P137 start $(uname -r)"
+
+# p136：pinctrl + spmi 已绑定，但只有 2 个 regulator，vemc 仍缺。
+# 缺的是 PMIC mfd：mtk-spmi-pmic（p135 模块清单里找到了）。
+MODS="mtk-mbox mtk-mbox-mailbox mtk_rpmsg_mbox tinysys-scmi mtk_tinysys_ipi \
+miev ise_lpm mtk-ise-mailbox aee_aed irq-dbg mrdump blocktag mpbe rpmb \
+ufs-mediatek-dbg phy-mtk-ufs ufs-mediatek-mod-ise rpmb-mtk \
+pinctrl-mtk-v2 pinctrl-mt6991 spmi-mtk-pmif mtk-pmic-wrap mtk-spmi-pmic \
+mt6363-regulator mt6316-regulator mt6373-regulator mt6379-regulator mtk-spmi-pmic-adc"
+for m in $MODS; do
+  out=$($BB insmod /lib/modules/$m.ko 2>&1)
+  L "ins $m rc=$? $out"
+done
+
+$BB sleep 4
+$BB dmesg | $BB grep -i 'Unknown symbol' | $BB tail -6 | $BB cut -c1-170 | while read l; do L "U $l"; done
+LC "deferred" "$($BB cat /sys/kernel/debug/devices_deferred 2>/dev/null | $BB cut -c1-150 | $BB tr '\n' '|')"
+L "nregs=$($BB ls /sys/class/regulator 2>/dev/null | $BB wc -l)"
+LC "rnames" "$($BB cat /sys/class/regulator/*/name 2>/dev/null | $BB tr '\n' ' ')"
+L "ufshci_drv=[$($BB ls -l /sys/bus/platform/devices/16810000.ufshci/driver 2>&1 | $BB sed 's/.*-> //')]"
+L "blocks=$($BB ls /sys/class/block | $BB grep -vE 'ram|loop' | $BB tr '\n' ' ')"
+L "=== P137 bye"
+$BB sleep 2
+$BB sync
+$BB reboot -f

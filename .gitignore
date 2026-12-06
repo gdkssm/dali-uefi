@@ -1,0 +1,5 @@
+*.img
+shim.elf
+*.o
+bootshim/Image
+bootshim/Image.gz

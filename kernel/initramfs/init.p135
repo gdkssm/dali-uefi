@@ -1,0 +1,57 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin
+BB=/bin/busybox
+L() { echo "DALI-MARK: $*" > /dev/kmsg; }
+LC() {
+  i=1
+  while [ $i -le 4001 ]; do
+    c=$($BB echo "$2" | $BB cut -c${i}-$((i+799)))
+    [ -n "$c" ] && L "$1[$i] $c"
+    i=$((i+800))
+  done
+}
+$BB mount -t proc none /proc 2>/dev/null
+$BB mount -t sysfs none /sys 2>/dev/null
+$BB mount -t devtmpfs none /dev 2>/dev/null || $BB mdev -s
+$BB mount -t debugfs none /sys/kernel/debug 2>/dev/null
+L "=== P135 start $(uname -r)"
+
+# p134 结论：16810000.ufshci 等 vemc；vemc 在 pmic@4 上；而 1c01a000.spmi 自己在等 1002d000.pinctrl。
+# 也就是 pinctrl-mt6991 没 probe 卡住了整条 SPMI -> PMIC -> regulator -> UFS 链。
+MODS="mtk-mbox mtk-mbox-mailbox mtk_rpmsg_mbox tinysys-scmi mtk_tinysys_ipi \
+miev ise_lpm mtk-ise-mailbox aee_aed irq-dbg mrdump blocktag mpbe rpmb \
+ufs-mediatek-dbg phy-mtk-ufs ufs-mediatek-mod-ise rpmb-mtk \
+spmi-mtk-pmif mtk-pmic-wrap mt6363-regulator mt6316-regulator mt6373-regulator mt6379-regulator"
+for m in $MODS; do
+  out=$($BB insmod /lib/modules/$m.ko 2>&1)
+  L "ins $m rc=$? $out"
+done
+
+# 全部模块名，一行 12 个，便于找 pinctrl/clk 依赖
+n=0; buf=""
+for f in /lib/modules/*.ko; do
+  b=$($BB basename $f .ko); n=$((n+1)); buf="$buf $b"
+  if [ $((n % 12)) -eq 0 ]; then L "ml $buf"; buf=""; fi
+done
+[ -n "$buf" ] && L "ml $buf"
+L "nmods=$n"
+
+# 专门攻 pinctrl
+for f in /lib/modules/*pinctrl*.ko; do
+  [ -e "$f" ] || continue
+  b=$($BB basename $f .ko)
+  out=$($BB insmod $f 2>&1)
+  L "pin $b rc=$? $out"
+  $BB dmesg | $BB grep -i "$b" | $BB tail -3 | $BB cut -c1-180 | while read l; do L "PK $l"; done
+done
+
+$BB sleep 4
+LC "deferred" "$($BB cat /sys/kernel/debug/devices_deferred 2>/dev/null | $BB cut -c1-150 | $BB tr '\n' '|')"
+L "pinctrl_drv=[$($BB cat /sys/bus/platform/devices/1002d000.pinctrl/driver/* 2>/dev/null | $BB head -c 0; $BB ls -l /sys/bus/platform/devices/1002d000.pinctrl/driver 2>&1 | $BB sed 's/.*-> //')]"
+LC "regs" "$($BB ls /sys/class/regulator 2>/dev/null | $BB tr '\n' ' ')"
+L "ufshci_drv=[$($BB ls -l /sys/bus/platform/devices/16810000.ufshci/driver 2>&1 | $BB sed 's/.*-> //')]"
+L "blocks=$($BB ls /sys/class/block | $BB grep -vE 'ram|loop' | $BB tr '\n' ' ')"
+L "=== P135 bye"
+$BB sleep 2
+$BB sync
+$BB reboot -f
