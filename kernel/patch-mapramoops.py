@@ -27,7 +27,7 @@ if ANCHOR not in s:
 
 BODY = ANCHOR + '''
 	/* DALI_MAPRO: 让 MMU 一开就能往 ramoops 写面包屑 */
-	map_range(&ptep, 0xaec00000UL, 0xaf000000UL, 0xaec00000UL,
+	map_range(&ptep, 0xaec00000UL, 0xaee00000UL, 0xaec00000UL,
 		  data_prot, IDMAP_ROOT_LEVEL, (pte_t *)pg_dir, false, 0);
 '''
 s = s.replace(ANCHOR, BODY, 1)

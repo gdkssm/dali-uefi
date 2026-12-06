@@ -68,12 +68,10 @@ SYM_CODE_START_LOCAL(dali_fault)
 	str	x0,  [x9, #48]			// 出事的指针
 	str	x1,  [x9, #56]
 	str	x2,  [x9, #64]
-	mrs	x15, sp_el1
-	str	x15, [x9, #72]
 	mrs	x15, ttbr1_el1
-	str	x15, [x9, #80]
+	str	x15, [x9, #72]
 	mrs	x15, sctlr_el1
-	str	x15, [x9, #88]
+	str	x15, [x9, #80]
 	movz	x9, #0xe900
 	movk	x9, #0xaec1, lsl #16		// 镜像 0xaec1e900
 	str	x10, [x9]
@@ -85,7 +83,7 @@ SYM_CODE_START_LOCAL(dali_fault)
 	str	x0,  [x9, #48]
 	str	x1,  [x9, #56]
 	str	x2,  [x9, #64]
-	str	x15, [x9, #88]
+	str	x15, [x9, #80]
 	dsb	sy
 	isb
 1:	wfe
