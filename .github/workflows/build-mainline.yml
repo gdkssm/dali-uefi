@@ -148,6 +148,7 @@ jobs:
           grep -n 'DALI faultvec' arch/arm64/kernel/head.S | head
           python3 "$GITHUB_WORKSPACE/ours/kernel/patch-fixwalk.py" arch/arm64/mm/fixmap.c
           grep -n 'dali_w' arch/arm64/mm/fixmap.c | head -3
+          grep -n 'DALI_FIXPROBE' arch/arm64/kernel/setup.c | head -2
 
 
       - name: dodge initcall blacklist

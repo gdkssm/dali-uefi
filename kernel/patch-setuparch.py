@@ -86,5 +86,20 @@ if os.environ.get("DALI_DAIF") == "1":
 for anchor, slot, tag, use_va in P:
     ins_after(anchor, mark(slot, tag, use_va))
 
+# DALI_FIXPROBE: early_fixmap_init 之后立刻往 FIX_PTE 槽写一次。
+# 成功 -> 在 dali_dump_slot 处留 TXIF；fault -> 向量表接管，后面标记全无。
+ins_after(mark(2, "M02", False), """
+\t/* DALI_FIXPROBE */
+\t{
+\t\tunsigned long dali_fv = 0xffffffffff22f000UL;
+\t\tunsigned long dali_back;
+\t\t*(volatile u64 *)dali_fv = 0x1122334455667788UL;
+\t\tdali_back = *(volatile u64 *)dali_fv;
+\t\t*(volatile u32 *)0xaed80190UL = (u32)dali_back;
+\t\t*(volatile u32 *)0xaed80194UL = (u32)(dali_back >> 32);
+\t\t*(volatile u32 *)0xaed80198UL = 0x46495854UL;
+\t}
+""")
+
 open(SRC, "w").write(s)
 print("patched: setup_arch M01..M15")
