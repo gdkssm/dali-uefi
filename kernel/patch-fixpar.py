@@ -42,6 +42,7 @@ ANCHORS = [
 
 
 def probe(n):
+    off = n * 16
     return ("\t/* DALI_PARPROBE %d */\n"
             "\t{\n"
             "\t\tunsigned long dali_pv = 0xffffffffff22f000UL, dali_pp;\n"
@@ -49,9 +50,9 @@ def probe(n):
             "\t\t\t     : \"=r\"(dali_pp) : \"r\"(dali_pv) : \"memory\");\n"
             "\t\t*(volatile u32 *)(0xaed801a0UL + %d) = (u32)dali_pp;\n"
             "\t\t*(volatile u32 *)(0xaed801a4UL + %d) = (u32)(dali_pp >> 32);\n"
-            "\t\t*(volatile u32 *)(0xaed801a8UL + %d) = 0x41504100UL + %du;\n"
-            "\t\t*(volatile u32 *)(0xaed801acUL + %d) = 0u;\n"
-            "\t}\n" % (n * 16, n * 16, n * 16, n, n * 16))
+            "\t\t*(volatile u32 *)(0xaed801a8UL + %d) = 0x41504100UL + %dU;\n"
+            "\t\t*(volatile u32 *)(0xaed801acUL + %d) = 0U;\n"
+            "\t}\n" % (n, off, off, off, n, off))
 
 
 for anchor, n in ANCHORS:
