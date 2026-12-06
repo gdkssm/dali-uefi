@@ -151,6 +151,8 @@ jobs:
           grep -n 'DALI_FIXPROBE' arch/arm64/kernel/setup.c | head -2
           python3 "$GITHUB_WORKSPACE/ours/kernel/patch-fixpar.py" arch/arm64/kernel/setup.c
           grep -c 'DALI_PARPROBE' arch/arm64/kernel/setup.c
+          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-mmuwalk.py" arch/arm64/mm/mmu.c
+          grep -c 'DALI_CLEARPROBE' arch/arm64/mm/mmu.c
 
 
       - name: dodge initcall blacklist
