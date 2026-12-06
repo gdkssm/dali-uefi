@@ -117,7 +117,6 @@ jobs:
             echo "$f: $(grep -c DALI $f)"
           done
 
-          cd src
           # LK 的 cmdline 带 initcall_blacklist=ufshcd_core_init，按名字匹配，
           # 改个名就能绕过（厂商内核时代已证实）。UFS 是主线能起来的关键。
           F=drivers/ufs/core/ufshcd.c
@@ -202,7 +201,6 @@ jobs:
           make ARCH=arm64 olddefconfig
           grep -E 'CONFIG_ARM64_EMBEDDED_DTB_SOURCE|CONFIG_INITRAMFS_SOURCE|CONFIG_CMDLINE=' .config
 
-          cd src
           # 这块板子的 LK 一定会把 vendor_boot 的 DT 塞进 x0，改不了。
           # 本仓库内核自带 CONFIG_ARM64_EMBEDDED_DTB：bootloader 的树只用来
           # 填充 memblock（真实内存分布），随后 setup_embedded_fdt() 换成
