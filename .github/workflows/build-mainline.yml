@@ -101,7 +101,7 @@ jobs:
             if out=$("$@" 2>&1); then echo "  ok   $n"; else echo "  FAIL $n: $(echo "$out" | head -2)"; rc=1; fi
           }
           run marks4     python3 "$P/patch-marks4.py"
-          run stepmark   python3 "$P/patch-stepmark.py" arch/arm64/kernel/head.S
+          run stepmark   python3 "$P/patch-stepmark.py"
           run markkl     python3 "$P/patch-markkl.py" init/main.c
           if [ "$MMUTEST" = on ]; then run mmutest python3 "$P/patch-mmutest.py" arch/arm64/kernel/head.S; fi
           run mapramoops python3 "$P/patch-mapramoops.py" arch/arm64/kernel/pi/map_range.c
@@ -141,7 +141,7 @@ jobs:
           export ARCH=arm64
           cp arch/arm64/configs/defconfig out.config
           sed -e "s#^CONFIG_ARM64_EMBEDDED_DTB_SOURCE=.*#CONFIG_ARM64_EMBEDDED_DTB_SOURCE=\"arch/arm64/boot/dts/mediatek/${{ inputs.dtb }}.dtb\"#" \
-              -e "s#^CONFIG_CMDLINE=.*#CONFIG_CMDLINE=\"console=tty0 ignore_loglevel no_console_suspend panic=0 nokaslr clk_ignore_unused pd_ignore_unused printk.devkmsg=on sysrq_always_enabled=1 log_buf_len=8M hung_task_panic=1 hung_task_timeout_secs=20 arm64.nohafdbs\"#" \
+              -e "s#^CONFIG_CMDLINE=.*#CONFIG_CMDLINE=\"console=tty0 ignore_loglevel no_console_suspend panic=0 nokaslr clk_ignore_unused pd_ignore_unused printk.devkmsg=on sysrq_always_enabled=1 log_buf_len=8M hung_task_panic=1 hung_task_timeout_secs=20\"#" \
               rmx6688.fragment > /tmp/frag.config
           # rdinit 由输入控制：/nope 时内核找不到 init，会主动 panic → pstore record 落盘（唯一能看见的黑盒通道）
           sed -i "s#^CONFIG_CMDLINE=\"\(.*\)\"\$#CONFIG_CMDLINE=\"\1 rdinit=${{ inputs.rdinit }}\"#" /tmp/frag.config
