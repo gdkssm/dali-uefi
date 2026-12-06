@@ -109,6 +109,12 @@ jobs:
           cd src
           python3 "$GITHUB_WORKSPACE/ours/kernel/patch-marks4.py"
 
+      - name: stepmark
+        run: |
+          cd src
+          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-stepmark.py" arch/arm64/kernel/head.S
+          grep -c 'DALI STEPMARK' arch/arm64/kernel/head.S
+
 
 
       - name: markkl
