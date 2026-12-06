@@ -39,7 +39,7 @@ PROBE = """	/* DALI_CLEARPROBE */
 			*(volatile u32 *)(0xaed8025cUL + dali_cn * 32) = 0x52434c00UL + (u32)dali_cn;
 			if (dali_cn == 0) {
 				unsigned long dali_m0, dali_m1;
-				asm volatile("mrs %0, id_aa64mmfr0_el1\n\tmrs %1, id_aa64mmfr1_el1"
+				asm volatile("mrs %0, id_aa64mmfr0_el1\\n\\tmrs %1, id_aa64mmfr1_el1"
 					     : "=r"(dali_m0), "=r"(dali_m1));
 				*(volatile u32 *)(0xaed80280UL) = (u32)dali_m0;
 				*(volatile u32 *)(0xaed80284UL) = (u32)(dali_m0 >> 32);
