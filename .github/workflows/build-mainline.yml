@@ -134,7 +134,8 @@ jobs:
           grep -c 'DALI_MAPRO' arch/arm64/kernel/pi/map_range.c
           python3 "$GITHUB_WORKSPACE/ours/kernel/patch-skmain.py" init/main.c
           python3 "$GITHUB_WORKSPACE/ours/kernel/patch-setuparch.py" arch/arm64/kernel/setup.c
-          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-fixmark.py" arch/arm64/include/asm/fixmap.h arch/arm64/kernel/setup.c
+          python3 "$GITHUB_WORKSPACE/ours/kernel/patch-kidmap.py" arch/arm64/kernel/setup.c
+          grep -c 'DALI_KIDMAP' arch/arm64/kernel/setup.c
           grep -c 'DALI_FIXMARK' arch/arm64/kernel/setup.c
           grep -c 'DALI_SARCH' arch/arm64/kernel/setup.c
           grep -c 'DALI_SKMAIN' init/main.c
