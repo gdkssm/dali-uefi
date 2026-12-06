@@ -251,3 +251,9 @@ jobs:
           print('head', d[:8].hex(), 'text_off', int.from_bytes(d[8:16],'little'))
           EOF
 
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mainline-Image-${{ inputs.dtb }}-${{ inputs.initramfs }}
+          path: src/arch/arm64/boot/Image
+          if-no-files-found: error
