@@ -64,6 +64,16 @@ SYM_CODE_START_LOCAL(dali_fault)
 	movz	w14, #0x5854
 	movk	w14, #0x5043, lsl #16		// "TXCP"
 	str	w14, [x9, #32]
+	str	x30, [x9, #40]			// 调用者返回地址
+	str	x0,  [x9, #48]			// 出事的指针
+	str	x1,  [x9, #56]
+	str	x2,  [x9, #64]
+	mrs	x15, sp_el1
+	str	x15, [x9, #72]
+	mrs	x15, ttbr1_el1
+	str	x15, [x9, #80]
+	mrs	x15, sctlr_el1
+	str	x15, [x9, #88]
 	movz	x9, #0xe900
 	movk	x9, #0xaec1, lsl #16		// 镜像 0xaec1e900
 	str	x10, [x9]
@@ -71,6 +81,11 @@ SYM_CODE_START_LOCAL(dali_fault)
 	str	x12, [x9, #16]
 	str	x13, [x9, #24]
 	str	w14, [x9, #32]
+	str	x30, [x9, #40]
+	str	x0,  [x9, #48]
+	str	x1,  [x9, #56]
+	str	x2,  [x9, #64]
+	str	x15, [x9, #88]
 	dsb	sy
 	isb
 1:	wfe
