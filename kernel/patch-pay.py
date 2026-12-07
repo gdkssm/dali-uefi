@@ -1,38 +1,57 @@
 #!/usr/bin/env python3
-"""p234：在 __enable_mmu 返回后（M=0，MMU 仍关）把运行期事实写成一份 payload。
+"""p235：在 __primary_switch 的 `bl __enable_mmu` 之后（M=0，MMU 关）把运行期事实按“槽”写出。
 
-写点固定 0xaec01000（slot 0），8 个 8 字节槽：
-  +0  magic "PAYD"
-  +8  本块代码的运行期 PA（adr 得到，MMU 关时 adr 就是物理地址）
-  +16 TTBR0_EL1
-  +24 TTBR1_EL1
-  +32 TCR_EL1
-  +40 SCTLR_EL1
-  +48 ID_AA64MMFR0_EL1
+p234 教训：payload 一个 32 字节块放在 0xaec01100 被 console 文本完全覆盖，只有
+ALDS+step 这 8 字节能活下来。所以这里每个值单独占一个槽的开头 8 字节：
+  [magic w11][value low32]  —— 结构跟 ALDS 打点一样，已实测能存活。
 
-用途：判断运行期 PA 与内核 idmap 假定的物理基址是否一致（MMU 开瞬间取指 fault 的最常见成因）。
+槽位（基址 0xaec00000，步长 0x20000）：
+  slot0  留给 S26 的 ALDS
+  slot1  'PYD0' 运行时 PA（adr x9,. / MMU 关 ⇒ 物理地址）
+  slot2  'PYD1' TTBR0_EL1 低 32 位（idmap pgd 的物理基址 + ASID 位）
+  slot3  'PYD2' TTBR1_EL1 低 32 位（应为 reserved_pg_dir）
+  slot4  'PYD3' TCR_EL1 低 32 位（T0SZ/TG0/T1SZ/TG1 参数）
+  slot5  'PYD4' SCTLR_EL1 低 32 位（bit0=M，写 M=1 到底有没有生效）
+  slot6  'PYD5' x0 低 32 位（__enable_mmu 传入/残留的 sctlr 参数）
+  slot7  'PYD6' ID_AA64MMFR0_EL1 低 32 位（粒度支持）
 """
 import sys
 
-PAY = '''\t/* DALI PAYLOAD */
-\tadr\tx9, .
-\tmovz\tw11, #0x4150
-\tmovk\tw11, #0x4459, lsl #16
-\tmovz\tx12, #0x1100
-\tmovk\tx12, #0xaec0, lsl #16
-\tstr\tw11, [x12]
-\tstr\tx9, [x12, #8]
-\tmrs\tx9, ttbr0_el1
-\tstr\tx9, [x12, #16]
-\tmrs\tx9, ttbr1_el1
-\tstr\tx9, [x12, #24]
-\tmrs\tx9, tcr_el1
-\tstr\tx9, [x12, #32]
-\tmrs\tx9, sctlr_el1
-\tstr\tx9, [x12, #40]
-\tmrs\tx9, id_aa64mmfr0_el1
-\tstr\tx9, [x12, #48]
-'''
+SLOTS = [
+    ('PYD0', 'PA', 1),
+    ('PYD1', 'TTBR0', 2),
+    ('PYD2', 'TTBR1', 3),
+    ('PYD3', 'TCR', 4),
+    ('PYD4', 'SCTLR', 5),
+    ('PYD5', 'X0', 6),
+    ('PYD6', 'MMFR0', 7),
+]
+
+READ = {
+    'PA': '\tadr\tx9, .\n',
+    'TTBR0': '\tmrs\tx9, ttbr0_el1\n',
+    'TTBR1': '\tmrs\tx9, ttbr1_el1\n',
+    'TCR': '\tmrs\tx9, tcr_el1\n',
+    'SCTLR': '\tmrs\tx9, sctlr_el1\n',
+    'X0': '\tmov\tx9, x0\n',
+    'MMFR0': '\tmrs\tx9, id_aa64mmfr0_el1\n',
+}
+
+
+def emit():
+    out = ['\t/* DALI PAYLOAD */\n']
+    for magic, reg, slot in SLOTS:
+        w = int.from_bytes(magic.encode(), 'little')
+        lo, hi = w & 0xffff, (w >> 16) & 0xffff
+        out.append(READ[reg])
+        out.append('\tmovz\tx12, #0x%x\n' % (0x1000 + slot * 0x20000))
+        out.append('\tmovk\tx12, #0xaec0, lsl #16\n')
+        out.append('\tmovz\tw11, #0x%x\n' % lo)
+        if hi:
+            out.append('\tmovk\tw11, #0x%x, lsl #16\n' % hi)
+        out.append('\tstr\tw11, [x12]\n')
+        out.append('\tstr\tw9, [x12, #4]\n')
+    return ''.join(out)
 
 
 def main():
@@ -48,12 +67,11 @@ def main():
         sys.exit('anchor not found: __primary_switch')
     body = s[f0:f1]
     if body.count(a) != 1:
-        sys.exit('anchor not found/ambiguous in __primary_switch: bl __enable_mmu (%d)' % body.count(a))
-    # 插在 S26 打点之后：紧跟 `bl __enable_mmu` 后第一处即 S26 的注释块，直接追加在函数体开头之后更稳
-    body = body.replace(a, a + PAY, 1)
+        sys.exit('anchor ambiguous in __primary_switch (%d)' % body.count(a))
+    body = body.replace(a, a + emit(), 1)
     s = s[:f0] + body + s[f1:]
     open(p, 'w').write(s)
-    print('patched: %s PAYLOAD' % p)
+    print('patched: %s PAYLOAD(%d slots)' % (p, len(SLOTS)))
 
 
 if __name__ == '__main__':
