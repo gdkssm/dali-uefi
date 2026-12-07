@@ -6,7 +6,7 @@ ALDS+step 这 8 字节能活下来。所以这里每个值单独占一个槽的�
   [magic w11][value low32]  —— 结构跟 ALDS 打点一样，已实测能存活。
 
 槽位（基址 0xaec00000，步长 0x20000）：
-  slot0  留给 S26 的 ALDS
+  槽 1..7，S26 已从 patch-mmoff 移除（否则会把 payload 覆盖成 ALDS）
   slot1  'PYD0' 运行时 PA（adr x9,. / MMU 关 ⇒ 物理地址）
   slot2  'PYD1' TTBR0_EL1 低 32 位（idmap pgd 的物理基址 + ASID 位）
   slot3  'PYD2' TTBR1_EL1 低 32 位（应为 reserved_pg_dir）

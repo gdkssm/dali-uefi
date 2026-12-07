@@ -48,20 +48,8 @@ def main():
         sys.exit('anchor not found/ambiguous: set_sctlr_el1 x0 (%d)' % s.count(ORIG))
     s = s.replace(ORIG, NEW + asm(25))
 
-    # S26：__enable_mmu 返回之后（此时仍是 M=0，物理地址打点有效）。只在 __primary_switch 体内替换
-    a = '\tbl\t__enable_mmu\n'
-    f0 = s.find('SYM_FUNC_START_LOCAL(__primary_switch)')
-    f1 = s.find('SYM_FUNC_END(__primary_switch)')
-    if f0 < 0 or f1 < f0:
-        sys.exit('anchor not found: __primary_switch')
-    body = s[f0:f1]
-    if body.count(a) != 1:
-        sys.exit('anchor not found/ambiguous in __primary_switch: bl __enable_mmu (%d)' % body.count(a))
-    body = body.replace(a, a + asm(26))
-    s = s[:f0] + body + s[f1:]
-
     open(HEAD, 'w').write(s)
-    print('patched: __enable_mmu M=0 + S25/S26')
+    print('patched: __enable_mmu M=0 + S25')
 
 
 if __name__ == '__main__':
