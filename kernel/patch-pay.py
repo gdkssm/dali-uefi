@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
-"""p235：在 __primary_switch 的 `bl __enable_mmu` 之后（M=0，MMU 关）把运行期事实按“槽”写出。
+"""p244：三落点探针 + 7 槽运行期事实。
 
-p234 教训：payload 一个 32 字节块放在 0xaec01100 被 console 文本完全覆盖，只有
-ALDS+step 这 8 字节能活下来。所以这里每个值单独占一个槽的开头 8 字节：
-  [magic w11][value low32]  —— 结构跟 ALDS 打点一样，已实测能存活。
+修正历史 bug：之前用「插入后再按旧索引切片」的方式，插入改变长度后索引错位，
+连续炸了三次。现在改成一次性构建替换串，按行插入，从不复用插入前的索引。
 
-槽位（基址 0xaec00000，步长 0x20000）：
-  槽 1..7，S26 已从 patch-mmoff 移除（否则会把 payload 覆盖成 ALDS）
-  slot1  'PYD0' 运行时 PA（adr x9,. / MMU 关 ⇒ 物理地址）
-  slot2  'PYD1' TTBR0_EL1 低 32 位（idmap pgd 的物理基址 + ASID 位）
-  slot3  'PYD2' TTBR1_EL1 低 32 位（应为 reserved_pg_dir）
-  slot4  'PYD3' TCR_EL1 低 32 位（T0SZ/TG0/T1SZ/TG1 参数）
-  slot5  'PYD4' SCTLR_EL1 低 32 位（bit0=M，写 M=1 到底有没有生效）
-  slot6  'PYD5' x0 低 32 位（__enable_mmu 传入/残留的 sctlr 参数）
-  slot7  'PYD6' ID_AA64MMFR0_EL1 低 32 位（粒度支持）
+落点：
+  ENM  0xaec03000  __primary_switch 里 `bl __enable_mmu` 之后
+  ABM  0xaec05000  `bl __pi_early_map_kernel` 之后
+  MSW  0xaec07000  __primary_switched 入口
+  7 个 PYD 槽沿用 0xaec01000 + slot*0x20000（slot 1..7）
+
+每条探针写 8 字节 [magic4][cntpct_el0 低 32 位]。
 """
 import sys
 
@@ -39,7 +36,6 @@ READ = {
 
 
 def addr(off):
-    """0xaec00000+off → movz/movk x12（每条 movz/movk 立即数必须 <= 0xffff）。"""
     v = 0xaec00000 + off
     out = ['\tmovz\tx12, #0x%x\n' % (v & 0xffff)]
     for sh in (16, 32, 48):
@@ -50,64 +46,81 @@ def addr(off):
 
 
 def probe(tag, off):
-    """单点探针：写 8 字节 [magic][epoch]。tag 3 字符，结果 magic 为 'P'+tag。"""
-    m = ('P' + tag).encode()
-    w = int.from_bytes(m, 'little')
-    lo, hi = w & 0xffff, (w >> 16) & 0xffff
+    magic = int.from_bytes(('P' + tag).encode(), 'little')
     out = ['\t/* DALI PAYLOAD %s */\n' % tag]
     out.append('\tmrs\tx9, cntpct_el0\n')
     out.append(addr(off))
-    out.append('\tmovz\tw11, #0x%x\n' % lo)
-    if hi:
-        out.append('\tmovk\tw11, #0x%x, lsl #16\n' % hi)
+    out.append('\tmovz\tw11, #0x%x\n' % (magic & 0xffff))
+    out.append('\tmovk\tw11, #0x%x, lsl #16\n' % (magic >> 16))
     out.append('\tstr\tw11, [x12]\n')
     out.append('\tstr\tw9, [x12, #4]\n')
     return ''.join(out)
 
 
-def emit():
-    out = probe('ENM', 0x3000)   # B: __enable_mmu 返回
-    out += probe('ABM', 0x5000)  # C: __pi_early_map_kernel 返回
+def slots_code():
+    out = ['\t/* DALI PAYLOAD SLOTS */\n']
     for magic, reg, slot in SLOTS:
-        w = int.from_bytes(magic.encode(), 'little')
-        lo, hi = w & 0xffff, (w >> 16) & 0xffff
+        m = int.from_bytes(magic.encode(), 'little')
         out.append(READ[reg])
         out.append(addr(0x1000 + slot * 0x20000))
-        out.append('\tmovz\tw11, #0x%x\n' % lo)
-        if hi:
-            out.append('\tmovk\tw11, #0x%x, lsl #16\n' % hi)
+        out.append('\tmovz\tw11, #0x%x\n' % (m & 0xffff))
+        out.append('\tmovk\tw11, #0x%x, lsl #16\n' % (m >> 16))
         out.append('\tstr\tw11, [x12]\n')
         out.append('\tstr\tw9, [x12, #4]\n')
     return ''.join(out)
 
 
+def insert_after(lines, anchor_pred, payload, label):
+    """在第一个满足 anchor_pred 的行后插入 payload；返回新行列表。"""
+    for i, ln in enumerate(lines):
+        if anchor_pred(ln):
+            return lines[:i + 1] + [payload] + lines[i + 1:]
+    sys.exit('anchor not found: %s' % label)
+
+
 def main():
     p = 'arch/arm64/kernel/head.S'
-    s = open(p).read()
-    if 'DALI PAYLOAD' in s:
+    lines = open(p).read().split('\n')
+    if any('DALI PAYLOAD' in ln for ln in lines):
         print('already patched: %s' % p)
         return
-    a = '\tbl\t__enable_mmu\n'
-    f0 = s.find('SYM_FUNC_START_LOCAL(__primary_switch)')
-    f1 = s.find('SYM_FUNC_END(__primary_switch)')
-    if f0 < 0 or f1 < f0:
-        sys.exit('anchor not found: __primary_switch')
-    body = s[f0:f1]
-    if body.count(a) != 1:
-        sys.exit('anchor ambiguous in __primary_switch (%d)' % body.count(a))
-    body = body.replace(a, a + emit(), 1)
 
-    # __primary_switched 入口探针
-    g0 = s.find('SYM_CODE_START(__primary_switched)')
-    if g0 < 0:
-        sys.exit('anchor not found: __primary_switched')
-    nl = s.find('\n', g0) + 1
-    ms = probe('MSW', 0x7000)
-    s = s[:nl] + ms + s[nl:]
-    if f1 > nl:
-        f1 += len(ms)
-    s = s[:f0] + body + s[f1:]
-    open(p, 'w').write(s)
+    # 限定在 __primary_switch 段内插入 ENM / ABM
+    try:
+        fs = next(i for i, ln in enumerate(lines) if 'SYM_FUNC_START_LOCAL(__primary_switch)' in ln)
+        fe = next(i for i, ln in enumerate(lines) if 'SYM_FUNC_END(__primary_switch)' in ln)
+    except StopIteration:
+        sys.exit('anchor not found: __primary_switch bounds')
+
+    seg = lines[fs:fe]
+    def is_bl(ln, target):
+        f = ln.split('//')[0].split()
+        return len(f) >= 2 and f[0] == 'bl' and f[1] == target
+
+    hits_e = [i for i, ln in enumerate(seg) if is_bl(ln, '__enable_mmu')]
+    hits_m = [i for i, ln in enumerate(seg) if is_bl(ln, '__pi_early_map_kernel')]
+    if len(hits_e) != 1:
+        sys.exit('anchor ambiguous: bl __enable_mmu (%d)' % len(hits_e))
+    if len(hits_m) != 1:
+        sys.exit('anchor ambiguous: bl __pi_early_map_kernel (%d)' % len(hits_m))
+
+    enm, abm = probe('ENM', 0x3000), probe('ABM', 0x5000)
+    slots = slots_code()
+    # 从后往前插，前面的行号不受影响
+    plan = sorted([(hits_e[0], enm + slots), (hits_m[0], abm)], reverse=True)
+    for idx, code in plan:
+        seg = seg[:idx + 1] + code.split('\n')[:-1] + seg[idx + 1:]
+    lines = lines[:fs] + seg + lines[fe:]
+
+    # __primary_switched 入口（此时不再有任何旧索引复用）
+    lines = insert_after(
+        lines,
+        lambda ln: '__primary_switched)' in ln and 'START' in ln,
+        probe('MSW', 0x7000).rstrip('\n'),
+        '__primary_switched',
+    )
+
+    open(p, 'w').write('\n'.join(lines))
     print('patched: %s PAYLOAD(%d slots)+3 probes' % (p, len(SLOTS)))
 
 
