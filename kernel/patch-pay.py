@@ -69,7 +69,6 @@ def emit():
     out = probe('ENM', 0x3000)   # B: __enable_mmu 返回
     out += probe('ABM', 0x5000)  # C: __pi_early_map_kernel 返回
     for magic, reg, slot in SLOTS:
-    for magic, reg, slot in SLOTS:
         w = int.from_bytes(magic.encode(), 'little')
         lo, hi = w & 0xffff, (w >> 16) & 0xffff
         out.append(READ[reg])
