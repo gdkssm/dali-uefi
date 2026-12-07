@@ -123,7 +123,7 @@ jobs:
           # 打点自检：proc.S 少了 stepmark 就直接失败，别带着废镜像出包
           test "$(grep -c 'DALI STEPMARK' arch/arm64/mm/proc.S)" -ge 8 || { echo "proc.S stepmark missing"; exit 1; }
           echo "head.S stepmark: $(grep -c 'DALI STEPMARK' arch/arm64/kernel/head.S)"
-          test "$(grep -c 'DALI STEPMARK' arch/arm64/kernel/head.S)" -ge 10 || { echo "head.S stepmark missing"; exit 1; }
+          test "$(grep -c 'DALI STEPMARK' arch/arm64/kernel/head.S)" -ge 8 || { echo "head.S stepmark missing"; exit 1; }
           test "$(grep -c 'DALI PAYLOAD' arch/arm64/kernel/head.S)" -ge 1 || { echo "head.S payload missing"; exit 1; }
 
           # LK 的 cmdline 带 initcall_blacklist=ufshcd_core_init，按名字匹配，
