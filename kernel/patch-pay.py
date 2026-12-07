@@ -102,10 +102,13 @@ def main():
     if g0 < 0:
         sys.exit('anchor not found: __primary_switched')
     nl = s.find('\n', g0) + 1
-    s = s[:nl] + probe('MSW', 0x7000) + s[nl:]
+    ms = probe('MSW', 0x7000)
+    s = s[:nl] + ms + s[nl:]
+    if f1 > nl:
+        f1 += len(ms)
     s = s[:f0] + body + s[f1:]
     open(p, 'w').write(s)
-    print('patched: %s PAYLOAD+3 probes' % (p, len(SLOTS)))
+    print('patched: %s PAYLOAD(%d slots)+3 probes' % (p, len(SLOTS)))
 
 
 if __name__ == '__main__':
