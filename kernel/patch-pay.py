@@ -49,8 +49,26 @@ def addr(off):
     return ''.join(out)
 
 
+def probe(tag, off):
+    """单点探针：写 8 字节 [magic][epoch]。tag 3 字符，结果 magic 为 'P'+tag。"""
+    m = ('P' + tag).encode()
+    w = int.from_bytes(m, 'little')
+    lo, hi = w & 0xffff, (w >> 16) & 0xffff
+    out = ['\t/* DALI PAYLOAD %s */\n' % tag]
+    out.append('\tmrs\tx9, cntpct_el0\n')
+    out.append(addr(off))
+    out.append('\tmovz\tw11, #0x%x\n' % lo)
+    if hi:
+        out.append('\tmovk\tw11, #0x%x, lsl #16\n' % hi)
+    out.append('\tstr\tw11, [x12]\n')
+    out.append('\tstr\tw9, [x12, #4]\n')
+    return ''.join(out)
+
+
 def emit():
-    out = ['\t/* DALI PAYLOAD */\n']
+    out = probe('ENM', 0x3000)   # B: __enable_mmu 返回
+    out += probe('ABM', 0x5000)  # C: __pi_early_map_kernel 返回
+    for magic, reg, slot in SLOTS:
     for magic, reg, slot in SLOTS:
         w = int.from_bytes(magic.encode(), 'little')
         lo, hi = w & 0xffff, (w >> 16) & 0xffff
@@ -79,9 +97,16 @@ def main():
     if body.count(a) != 1:
         sys.exit('anchor ambiguous in __primary_switch (%d)' % body.count(a))
     body = body.replace(a, a + emit(), 1)
+
+    # __primary_switched 入口探针
+    g0 = s.find('SYM_CODE_START(__primary_switched)')
+    if g0 < 0:
+        sys.exit('anchor not found: __primary_switched')
+    nl = s.find('\n', g0) + 1
+    s = s[:nl] + probe('MSW', 0x7000) + s[nl:]
     s = s[:f0] + body + s[f1:]
     open(p, 'w').write(s)
-    print('patched: %s PAYLOAD(%d slots)' % (p, len(SLOTS)))
+    print('patched: %s PAYLOAD+3 probes' % (p, len(SLOTS)))
 
 
 if __name__ == '__main__':
