@@ -38,14 +38,24 @@ READ = {
 }
 
 
+def addr(off):
+    """0xaec00000+off → movz/movk x12（每条 movz/movk 立即数必须 <= 0xffff）。"""
+    v = 0xaec00000 + off
+    out = ['\tmovz\tx12, #0x%x\n' % (v & 0xffff)]
+    for sh in (16, 32, 48):
+        h = (v >> sh) & 0xffff
+        if h:
+            out.append('\tmovk\tx12, #0x%x, lsl #%d\n' % (h, sh))
+    return ''.join(out)
+
+
 def emit():
     out = ['\t/* DALI PAYLOAD */\n']
     for magic, reg, slot in SLOTS:
         w = int.from_bytes(magic.encode(), 'little')
         lo, hi = w & 0xffff, (w >> 16) & 0xffff
         out.append(READ[reg])
-        out.append('\tmovz\tx12, #0x%x\n' % (0x1000 + slot * 0x20000))
-        out.append('\tmovk\tx12, #0xaec0, lsl #16\n')
+        out.append(addr(0x1000 + slot * 0x20000))
         out.append('\tmovz\tw11, #0x%x\n' % lo)
         if hi:
             out.append('\tmovk\tw11, #0x%x, lsl #16\n' % hi)
