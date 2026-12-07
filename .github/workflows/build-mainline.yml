@@ -104,7 +104,7 @@ jobs:
           run stepmark   python3 "$P/patch-stepmark.py"
           run stepmarkproc python3 "$P/patch-stepmark-proc.py"
           run stepmarkmmu python3 "$P/patch-stepmark-mmu.py"
-          run mmoff      python3 "$P/patch-mmoff.py"
+          # p239: M=1 真实路径（不再清 M），S24 之后由 payload 证明 MMU 已开
           run pay        python3 "$P/patch-pay.py"
           run markkl     python3 "$P/patch-markkl.py" init/main.c
           if [ "$MMUTEST" = on ]; then run mmutest python3 "$P/patch-mmutest.py" arch/arm64/kernel/head.S; fi
