@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""p232：stepmark 打进 __enable_mmu（MMU 关之前的最后一段）。
+
+p231 实测 ALDS 最大 step=4 → __cpu_setup 已经正常返回（S4 在 __primary_switch 入口，
+而 bl __cpu_setup 在它之前），mdscr 假说作废。真实源码里 __primary_switch 第一条就是
+bl __enable_mmu，所以死点落在 __enable_mmu 内部或 MMU 刚打开处。
+
+写点同 patch-stepmark.py：0xAEC01000 起、步长 0x20000、15 份，"ALDS"+step。
+⚠ 只能在 MMU 关时打点：MMU 一开，0xaec0xxxx 是物理地址而非内核 VA，str 会 fault。
+   所以最后一个点放在 set_sctlr_el1 之前（S24），再往后要看 marks4 的 idmap 通道。
+
+  S20 __enable_mmu 入口
+  S21 粒度检查通过（b.gt __no_granule_support 之后）
+  S22 msr ttbr0_el1 之后
+  S23 load_ttbr1 之后
+  S24 set_sctlr_el1 之前（此点写过 = 死在 mrs/msr sctlr_el1 或紧随的 isb）
+"""
+import sys
+
+HEAD = 'arch/arm64/kernel/head.S'
+
+BODY = (
+    "\t/* DALI STEPMARK %d */\n"
+    "\tmovz\tx9, #0x1000\n"
+    "\tmovk\tx9, #0xaec0, lsl #16\n"
+    "\tmovz\tw11, #0x4c41\n"
+    "\tmovk\tw11, #0x5344, lsl #16\n"
+    "\tmov\tw13, #%d\n"
+    "\tmov\tx12, #15\n"
+    "%d:\tstr\tw11, [x9]\n"
+    "\tstr\tw13, [x9, #4]\n"
+    "\tadd\tx9, x9, #0x20000\n"
+    "\tsubs\tx12, x12, #1\n"
+    "\tb.ne\t%db\n"
+)
+
+
+def asm(step):
+    return BODY % (step, step, 830 + step, 830 + step)
+
+
+ANCHORS = [
+    ("SYM_FUNC_START(__enable_mmu)\n", 20, "after"),
+    ("\tb.gt    __no_granule_support\n", 21, "after"),
+    ("\tmsr\tttbr0_el1, x2\t\t\t// load TTBR0\n", 22, "after"),
+    ("\tload_ttbr1 x1, x1, x3\n", 23, "after"),
+    ("\tset_sctlr_el1\tx0\n", 24, "before"),
+]
+
+
+def main():
+    s = open(HEAD).read()
+    if 'DALI STEPMARK 20' in s:
+        print('already patched')
+        return
+    head = 'SYM_FUNC_START(__enable_mmu)\n'
+    f0 = s.find(head)
+    if f0 < 0:
+        sys.exit('anchor not found: __enable_mmu')
+    end = s.find('\nSYM_FUNC_END(__enable_mmu)', f0)
+    if end < 0:
+        sys.exit('anchor not found: __enable_mmu end')
+    body = s[f0:end]
+    for text, step, mode in ANCHORS:
+        i = body.find(text)
+        if i < 0:
+            sys.exit('anchor not found in __enable_mmu: %r' % text)
+        if mode == 'after':
+            i += len(text)
+        body = body[:i] + asm(step) + body[i:]
+    s = s[:f0] + body + s[end:]
+    open(HEAD, 'w').write(s)
+    print('patched: __enable_mmu S' + '/S'.join(str(a[1]) for a in ANCHORS))
+
+
+if __name__ == '__main__':
+    main()

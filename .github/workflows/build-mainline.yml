@@ -103,6 +103,7 @@ jobs:
           run marks4     python3 "$P/patch-marks4.py"
           run stepmark   python3 "$P/patch-stepmark.py"
           run stepmarkproc python3 "$P/patch-stepmark-proc.py"
+          run stepmarkmmu python3 "$P/patch-stepmark-mmu.py"
           run markkl     python3 "$P/patch-markkl.py" init/main.c
           if [ "$MMUTEST" = on ]; then run mmutest python3 "$P/patch-mmutest.py" arch/arm64/kernel/head.S; fi
           run mapramoops python3 "$P/patch-mapramoops.py" arch/arm64/kernel/pi/map_range.c
@@ -119,6 +120,7 @@ jobs:
           done
           # 打点自检：proc.S 少了 stepmark 就直接失败，别带着废镜像出包
           test "$(grep -c 'DALI STEPMARK' arch/arm64/mm/proc.S)" -ge 8 || { echo "proc.S stepmark missing"; exit 1; }
+          test "$(grep -c 'DALI STEPMARK' arch/arm64/kernel/head.S)" -ge 9 || { echo "head.S stepmark missing"; exit 1; }
 
           # LK 的 cmdline 带 initcall_blacklist=ufshcd_core_init，按名字匹配，
           # 改个名就能绕过（厂商内核时代已证实）。UFS 是主线能起来的关键。
