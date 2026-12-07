@@ -105,6 +105,7 @@ jobs:
           run stepmarkproc python3 "$P/patch-stepmark-proc.py"
           run stepmarkmmu python3 "$P/patch-stepmark-mmu.py"
           run mmoff      python3 "$P/patch-mmoff.py"
+          run pay        python3 "$P/patch-pay.py"
           run markkl     python3 "$P/patch-markkl.py" init/main.c
           if [ "$MMUTEST" = on ]; then run mmutest python3 "$P/patch-mmutest.py" arch/arm64/kernel/head.S; fi
           run mapramoops python3 "$P/patch-mapramoops.py" arch/arm64/kernel/pi/map_range.c
