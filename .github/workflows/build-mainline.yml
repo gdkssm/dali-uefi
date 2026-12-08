@@ -111,6 +111,7 @@ jobs:
           run mapramoops python3 "$P/patch-mapramoops.py" arch/arm64/kernel/pi/map_range.c
           run skmain     python3 "$P/patch-skmain.py" init/main.c
           run sk         python3 "$P/patch-sk.py" init/main.c
+          run embfdt     python3 "$P/patch-embfdt.py" arch/arm64/kernel/setup.c
           run setuparch  python3 "$P/patch-setuparch.py" arch/arm64/kernel/setup.c
           run kidmap     python3 "$P/patch-kidmap.py" arch/arm64/kernel/setup.c
           if [ "$FAULTVEC" = on ]; then run faultvec python3 "$P/patch-faultvec.py" arch/arm64/kernel/setup.c; fi
@@ -134,6 +135,8 @@ jobs:
           echo "init/main.c SK: $(grep -c 'DALI_SK' init/main.c)  SKMAIN: $(grep -c 'DALI_SKMAIN' init/main.c)"
           grep -m2 'DALI_SK' init/main.c || echo "no DALI_SK lines"
           test "$(grep -c 'DALI_SK' init/main.c)" -ge 4 || { echo "init/main.c SK marks missing"; exit 1; }
+          echo "setup.c EMBFDT: $(grep -c 'DALI_EMBFDT' arch/arm64/kernel/setup.c)"
+          test "$(grep -c 'DALI_EMBFDT' arch/arm64/kernel/setup.c)" -ge 3 || { echo "EMBFDT marks missing"; exit 1; }
 
           # LK 的 cmdline 带 initcall_blacklist=ufshcd_core_init，按名字匹配，
           # 改个名就能绕过（厂商内核时代已证实）。UFS 是主线能起来的关键。
