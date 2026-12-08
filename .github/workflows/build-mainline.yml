@@ -136,7 +136,7 @@ jobs:
           grep -m2 'DALI_SK' init/main.c || echo "no DALI_SK lines"
           test "$(grep -c 'DALI_SK' init/main.c)" -ge 4 || { echo "init/main.c SK marks missing"; exit 1; }
           echo "setup.c EMBFDT: $(grep -c 'DALI_EMBFDT' arch/arm64/kernel/setup.c)"
-          test "$(grep -c 'DALI_EMBFDT' arch/arm64/kernel/setup.c)" -ge 3 || { echo "EMBFDT marks missing"; exit 1; }
+          test "$(grep -c 'DALI_EMBFDT' arch/arm64/kernel/setup.c)" -ge 5 || { echo "EMBFDT marks missing"; exit 1; }
 
           # LK 的 cmdline 带 initcall_blacklist=ufshcd_core_init，按名字匹配，
           # 改个名就能绕过（厂商内核时代已证实）。UFS 是主线能起来的关键。
