@@ -110,6 +110,7 @@ jobs:
           if [ "$MMUTEST" = on ]; then run mmutest python3 "$P/patch-mmutest.py" arch/arm64/kernel/head.S; fi
           run mapramoops python3 "$P/patch-mapramoops.py" arch/arm64/kernel/pi/map_range.c
           run skmain     python3 "$P/patch-skmain.py" init/main.c
+          run sk         python3 "$P/patch-sk.py" init/main.c
           run setuparch  python3 "$P/patch-setuparch.py" arch/arm64/kernel/setup.c
           run kidmap     python3 "$P/patch-kidmap.py" arch/arm64/kernel/setup.c
           if [ "$FAULTVEC" = on ]; then run faultvec python3 "$P/patch-faultvec.py" arch/arm64/kernel/setup.c; fi
@@ -130,6 +131,7 @@ jobs:
           grep -q 'DALI PAYLOAD ENM' arch/arm64/kernel/head.S || { echo "ENM probe missing"; exit 1; }
           grep -q 'DALI PAYLOAD ABM' arch/arm64/kernel/head.S || { echo "ABM probe missing"; exit 1; }
           grep -q 'DALI PAYLOAD MSW' arch/arm64/kernel/head.S || { echo "MSW probe missing"; exit 1; }
+          test "$(grep -c 'DALI_SK ' init/main.c)" -ge 4 || { echo "init/main.c SK marks missing"; exit 1; }
 
           # LK 的 cmdline 带 initcall_blacklist=ufshcd_core_init，按名字匹配，
           # 改个名就能绕过（厂商内核时代已证实）。UFS 是主线能起来的关键。
