@@ -104,7 +104,7 @@ def main():
     if len(hits_m) != 1:
         sys.exit('anchor ambiguous: bl __pi_early_map_kernel (%d)' % len(hits_m))
 
-    enm, abm = probe('ENM', 0x3000), probe('ABM', 0x5000)
+    enm, abm = probe('ENM', 0x11000), probe('ABM', 0x31000)
     slots = slots_code()
     # 从后往前插，前面的行号不受影响
     plan = sorted([(hits_e[0], enm + slots), (hits_m[0], abm)], reverse=True)
@@ -116,7 +116,7 @@ def main():
     lines = insert_after(
         lines,
         lambda ln: '__primary_switched)' in ln and 'START' in ln,
-        probe('MSW', 0x7000).rstrip('\n'),
+        probe('MSW', 0x51000).rstrip('\n'),
         '__primary_switched',
     )
 
