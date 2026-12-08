@@ -5,9 +5,9 @@
 连续炸了三次。现在改成一次性构建替换串，按行插入，从不复用插入前的索引。
 
 落点：
-  ENM  0xaec03000  __primary_switch 里 `bl __enable_mmu` 之后
-  ABM  0xaec05000  `bl __pi_early_map_kernel` 之后
-  MSW  0xaec07000  __primary_switched 入口
+  ENM  0xaec11000  __primary_switch 里 `bl __enable_mmu` 之后
+  ABM  0xaec31000  `bl __pi_early_map_kernel` 之后
+  MSW  0xaec51000  __primary_switched 入口
   7 个 PYD 槽沿用 0xaec01000 + slot*0x20000（slot 1..7）
 
 每条探针写 8 字节 [magic4][cntpct_el0 低 32 位]。
@@ -119,6 +119,16 @@ def main():
         probe('MSW', 0x51000).rstrip('\n'),
         '__primary_switched',
     )
+
+    # __primary_switched 内部四组探针
+    for tag, off, pred in [
+        ('ICT', 0x71000, lambda ln: ln.strip().startswith('init_cpu_task ')),
+        ('VBR', 0x91000, lambda ln: ln.strip().startswith('msr\tvbar_el1')),
+        ('KOV', 0xb1000, lambda ln: 'kimage_voffset, x5' in ln),
+        ('BCM', 0xd1000, lambda ln: 'bl\tset_cpu_boot_mode_flag' in ln),
+        ('FIN', 0xf1000, lambda ln: 'bl\tfinalise_el2' in ln),
+    ]:
+        lines = insert_after(lines, pred, probe(tag, off).rstrip('\n'), tag)
 
     open(p, 'w').write('\n'.join(lines))
     print('patched: %s PAYLOAD(%d slots)+3 probes' % (p, len(SLOTS)))
