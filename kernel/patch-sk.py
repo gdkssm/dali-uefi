@@ -56,10 +56,13 @@ def ins_before(anchor, code, label):
 
 
 # 四里程碑
-ins_before("\tsetup_arch(&command_line);\n", mark(1, "M01"), "setup_arch pre")
-ins_after("\tsetup_arch(&command_line);\n", mark(2, "M02"), "setup_arch post")
-ins_after("\tmm_init();\n", mark(3, "M03"), "mm_init post")
-ins_before("\trest_init();\n", mark(4, "M04"), "rest_init pre")
+ins_before("\tsetup_arch(&command_line);\n", mark(1, 'M01'), "setup_arch pre")
+ins_after("\tsetup_arch(&command_line);\n", mark(2, 'M02'), "setup_arch post")
+ins_after("\tmm_init();\n", mark(3, 'M03'), "mm_init post")
+ins_before("\trest_init();\n", mark(4, 'M04'), "rest_init pre")
 
 open(SRC, "w").write(s)
-print("patched: %s SK(4 marks)" % SRC)
+n = s.count("/* DALI_SK ")
+print("patched: %s SK(%d marks)" % (SRC, n))
+if n < 4:
+    sys.exit(1)
