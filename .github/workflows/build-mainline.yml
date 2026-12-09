@@ -95,6 +95,8 @@ jobs:
           cd src
           if [ "${TUNE:-off}" != off ]; then python3 "$GITHUB_WORKSPACE/ours/kernel/patch-skip.py"; fi
           P="$GITHUB_WORKSPACE/ours/kernel"
+          export BUILD_ID="$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
+          echo "BUILD_ID=${BUILD_ID:0:8}"
           rc=0
           run() {
             n=$1; shift
@@ -138,7 +140,7 @@ jobs:
           echo "setup.c EMBFDT: $(grep -c 'DALI_EMBFDT' arch/arm64/kernel/setup.c)"
           test "$(grep -c 'DALI_EMBFDT' arch/arm64/kernel/setup.c)" -ge 6 || { echo "EMBFDT marks missing"; exit 1; }
           test "$(grep -c 'DALI_PARPROBE' arch/arm64/kernel/setup.c)" -ge 4 || { echo "PARPROBE marks missing"; exit 1; }
-          grep -q 'DALI_LADDER2' arch/arm64/kernel/setup.c || { echo "LADDER2 missing"; exit 1; }
+          test "$(grep -c 'DALI_LADDER2' arch/arm64/kernel/setup.c)" -ge 2 || { echo "LADDER2 missing"; exit 1; }
 
           # LK 的 cmdline 带 initcall_blacklist=ufshcd_core_init，按名字匹配，
           # 改个名就能绕过（厂商内核时代已证实）。UFS 是主线能起来的关键。
