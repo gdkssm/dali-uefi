@@ -26,11 +26,13 @@ def mark(where, tag, anchor, after=True):
     _SLOT[0] += 1
     if slot > 19:
         sys.exit("slot overflow")
+    # 全部落到 console 环外：0xaedd8000 + 序号的 0x100 间隔（E01=0, E06=5）
+    pa = 0xaedd8000 + (slot - 14) * 0x100
     val = 0x53455300 + slot
     blk = (
         "\t/* DALI_EMBFDT %s */\n"
-        "\t*(volatile u32 *)__va(0xaec00000UL + 0x10000UL * %dUL + 0x100UL) = 0x%08xUL;\n"
-        % (tag, slot, val)
+        "\t*(volatile u32 *)__va(0x%08xUL) = 0x%08xUL;\n"
+        % (tag, pa, val)
     )
     i = s.find(anchor)
     j = i if after else i + len(anchor)
