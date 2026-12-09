@@ -33,7 +33,7 @@ BODY_ARCH = """	/* DALI_LADDER2 scan: 512 x 4KB stamps over ramoops console area
 		volatile u32 *dali_p;
 		int dali_i;
 		for (dali_i = 0; dali_i < 512; dali_i++) {
-			dali_p = (volatile u32 *)__va(0xaec00000UL + (unsigned long)dali_i * 0x1000UL);
+			dali_p = (volatile u32 *)__va(0xaee00000UL + (unsigned long)dali_i * 0x1000UL);
 			dali_p[0] = (0x%04xU << 16) | (unsigned int)dali_i;
 			dali_p[1] = ((0x%04xU << 16) | (unsigned int)dali_i) ^ 0xa5a5a5a5U;
 		}
@@ -48,7 +48,7 @@ if s.count(ANCH_E) != 1:
 BODY = """	/* DALI_LADDER2 embfdt-entry */
 	{
 		volatile unsigned long *%s =
-			(volatile unsigned long *)__va(0xaec00000UL + 0x1000UL);
+			(volatile unsigned long *)__va(0xaee00000UL + 0x1000UL);
 		%s[0] = 0x0000005200004c44UL | ((unsigned long)0x100UL << 32);
 		%s[1] = 0x%04xUL;
 	}
