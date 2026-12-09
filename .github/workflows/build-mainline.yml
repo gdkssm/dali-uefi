@@ -116,7 +116,6 @@ jobs:
           run kidmap     python3 "$P/patch-kidmap.py" arch/arm64/kernel/setup.c
           if [ "$FAULTVEC" = on ]; then run faultvec python3 "$P/patch-faultvec.py" arch/arm64/kernel/setup.c; fi
           run fixwalk    python3 "$P/patch-fixwalk.py" arch/arm64/mm/fixmap.c
-          run fixpar     python3 "$P/patch-fixpar.py" arch/arm64/kernel/setup.c
           run mmuwalk    python3 "$P/patch-mmuwalk.py" arch/arm64/mm/mmu.c
           echo "--- 打点清单"
           for f in arch/arm64/kernel/head.S arch/arm64/mm/proc.S arch/arm64/mm/mmu.c arch/arm64/mm/fixmap.c init/main.c arch/arm64/kernel/setup.c; do
@@ -136,7 +135,8 @@ jobs:
           grep -m2 'DALI_SK' init/main.c || echo "no DALI_SK lines"
           test "$(grep -c 'DALI_SK' init/main.c)" -ge 4 || { echo "init/main.c SK marks missing"; exit 1; }
           echo "setup.c EMBFDT: $(grep -c 'DALI_EMBFDT' arch/arm64/kernel/setup.c)"
-          test "$(grep -c 'DALI_EMBFDT' arch/arm64/kernel/setup.c)" -ge 5 || { echo "EMBFDT marks missing"; exit 1; }
+          test "$(grep -c 'DALI_EMBFDT' arch/arm64/kernel/setup.c)" -ge 6 || { echo "EMBFDT marks missing"; exit 1; }
+          test "$(grep -c 'DALI_PARPROBE' arch/arm64/kernel/setup.c)" -ge 4 || { echo "PARPROBE marks missing"; exit 1; }
 
           # LK 的 cmdline 带 initcall_blacklist=ufshcd_core_init，按名字匹配，
           # 改个名就能绕过（厂商内核时代已证实）。UFS 是主线能起来的关键。
