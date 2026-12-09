@@ -214,6 +214,8 @@ jobs:
           echo "CONFIG_PSTORE_CONSOLE=y" >> /tmp/frag.config
           echo "# CONFIG_RELOCATABLE is not set" >> /tmp/frag.config
           echo "# CONFIG_RANDOMIZE_BASE is not set" >> /tmp/frag.config
+          echo "CONFIG_DEBUG_INFO_BTF=y" >> /tmp/frag.config
+          echo "CONFIG_DEBUG_INFO_BTF_MODULES=y" >> /tmp/frag.config
           if [ "${{ inputs.nokaslr }}" = "on" ]; then
             echo "# CONFIG_RANDOMIZE_BASE is not set" >> /tmp/frag.config
           fi
