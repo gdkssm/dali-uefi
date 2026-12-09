@@ -1,7 +1,7 @@
-// 最小静态 init：完全不用 shell/busybox，只做三件事
-// 1) 把证据写到 boot_b 分区第 16MB 处（持久、可回读）
-// 2) 同时打到 /dev/kmsg
-// 3) 无限挂起，不重启不 panic
+// 主线内核最小静态 init（p261）：完全不用 shell/busybox。
+// 目的：证明 B 槽内核是否能跑到用户态，并把证据写到 boot_b 分区的尾部空洞区，
+//       该区域内核只读(rodata/initrd/head)，不会被改写，回 A 槽用 dd 精确读回。
+// 写点：boot_b 分区偏移 0x3800000（56MB），避开 0x4000000(64MB) 之后的 magic 区。
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdarg.h>
@@ -13,10 +13,14 @@
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <sys/reboot.h>
 #include <sys/syscall.h>
-#include <linux/reboot.h>
 
-static char buf[65536];
+#define MAGIC "DALIINIT"
+#define OFFSET (56L * 1024 * 1024)
+#define MAXLEN 60000
+
+static char buf[MAXLEN];
 static size_t blen;
 
 static void add(const char *fmt, ...) {
@@ -25,7 +29,7 @@ static void add(const char *fmt, ...) {
     int n = vsnprintf(buf + blen, sizeof(buf) - blen, fmt, ap);
     va_end(ap);
     if (n > 0) blen += (size_t)n;
-    if (blen > sizeof(buf) - 256) blen = sizeof(buf) - 256;
+    if (blen > sizeof(buf) - 512) blen = sizeof(buf) - 512;
 }
 
 static char *slurp(const char *path, int max) {
@@ -39,7 +43,6 @@ static char *slurp(const char *path, int max) {
     return tmp;
 }
 
-// 在 /sys/class/block/*/uevent 里找 PARTNAME=boot_b
 static int find_part(const char *name, unsigned *maj, unsigned *min, char *dev, size_t devlen) {
     DIR *d = opendir("/sys/class/block");
     if (!d) return -1;
@@ -75,6 +78,13 @@ static int find_part(const char *name, unsigned *maj, unsigned *min, char *dev, 
     return -1;
 }
 
+static int write_evidence(int fd) {
+    if (lseek(fd, OFFSET, SEEK_SET) != OFFSET) return -1;
+    ssize_t w = write(fd, buf, blen);
+    fsync(fd);
+    return (int)w;
+}
+
 int main(void) {
     mkdir("/proc", 0555);
     mkdir("/sys", 0555);
@@ -83,18 +93,14 @@ int main(void) {
     mount("sysfs", "/sys", "sysfs", 0, NULL);
     mount("devtmpfs", "/dev", "devtmpfs", 0, NULL);
 
-    add("DALI-CINIT alive\n");
+    add(MAGIC " p261 alive\n");
     char *v = slurp("/proc/version", 400);
     if (v) add("version: %s", v);
     char *c = slurp("/proc/cmdline", 2000);
     if (c) add("cmdline: %s\n", c);
+    char *m = slurp("/proc/meminfo", 4000);
+    if (m) add("meminfo: %s\n", m);
 
-    unsigned maj = 0, min = 0;
-    char dev[128] = "";
-    int r = find_part("boot_b", &maj, &min, dev, sizeof(dev));
-    add("boot_b: %s %u:%u (r=%d)\n", dev[0] ? dev : "none", maj, min, r);
-
-    // 列一下 /sys/class/block，方便诊断
     DIR *d = opendir("/sys/class/block");
     if (d) {
         struct dirent *e;
@@ -104,42 +110,38 @@ int main(void) {
         closedir(d);
     }
 
+    unsigned maj = 0, min = 0;
+    char dev[128] = "";
+    int r = find_part("boot_b", &maj, &min, dev, sizeof(dev));
+    add("boot_b: %s %u:%u (r=%d)\n", dev[0] ? dev : "none", maj, min, r);
+
+    int ok = 0;
     if (r == 0 && (maj || min)) {
-        mkdir("/dev/bb", 0);
         unlink("/dev/bb");
         if (mknod("/dev/bb", S_IFBLK | 0600, makedev(maj, min)) == 0) {
-            int fd = open("/dev/bb", O_WRONLY);
+            int fd = open("/dev/bb", O_RDWR);
             if (fd >= 0) {
-                off_t off = 16L * 1024 * 1024;
-                if (lseek(fd, off, SEEK_SET) == off) {
-                    ssize_t w = write(fd, buf, blen);
-                    fsync(fd);
-                    add("write: %ld bytes\n", (long)w);
-                } else {
-                    add("lseek failed\n");
-                }
+                int w = write_evidence(fd);
+                add("write: %d bytes at off %ld\n", w, (long)OFFSET);
+                ok = (w > 0);
                 close(fd);
-            } else {
-                add("open /dev/bb failed\n");
-            }
-        } else {
-            add("mknod failed\n");
-        }
+            } else add("open /dev/bb failed\n");
+        } else add("mknod failed\n");
     }
 
-    // kmsg 副本
+    // kmsg 副本（进 ramoops console，可能被覆盖，但聊胜于无）
     int k = open("/dev/kmsg", O_WRONLY);
-    if (k >= 0) { write(k, "DALI-CINIT: done\n", 18); close(k); }
+    if (k >= 0) { write(k, buf, blen); close(k); }
 
-    // 重写一次持久日志（带上写结果）
-    if (r == 0) {
+    // 重写一次，带上写结果
+    if (ok) {
         int fd = open("/dev/bb", O_WRONLY);
-        if (fd >= 0) { lseek(fd, 16L * 1024 * 1024, SEEK_SET); write(fd, buf, blen); fsync(fd); close(fd); }
+        if (fd >= 0) { write_evidence(fd); close(fd); }
     }
 
-    // 决定性观测：断电。设备彻底关机 => /init 确实跑到了
     sync();
-    syscall(SYS_reboot, 0xfee1dead, 672274793, 0x4321fedc, NULL); // LINUX_REBOOT_CMD_POWER_OFF
+    // 证据落盘后主动 panic：让 pstore dmesg-ramoops 留下一条 record（.enc.z）
+    syscall(SYS_reboot, 0xfee1dead, 672274793, 0x4321fedc, NULL); // POWER_OFF
     for (;;) pause();
     return 0;
 }
