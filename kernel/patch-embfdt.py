@@ -26,8 +26,9 @@ def mark(where, tag, anchor, after=True):
     _SLOT[0] += 1
     if slot > 19:
         sys.exit("slot overflow")
-    # 紧贴 PARPROBE 存活区（0xaed801a0 起已验证不被 console 覆盖）
-    pa = 0xaed80200 + (slot - 14) * 0x100
+
+    # p257: 探针区移到 dfdsoc_dump reserved 段 0xef800000（no-map，A 槽不碰）
+    pa = 0xef810000 + (slot - 14) * 0x100
     val = 0x53455300 + slot
     blk = (
         "\t/* DALI_EMBFDT %s */\n"
@@ -54,7 +55,7 @@ def parprobe(n):
             "\t\tunsigned long dali_pv = 0xffffffffff22f000UL, dali_pp;\n"
             "\t\tasm volatile(\"at s1e1w, %%1\\n\\tisb\\n\\tmrs %%0, par_el1\"\n"
             "\t\t\t     : \"=r\"(dali_pp) : \"r\"(dali_pv) : \"memory\");\n"
-            "\t\t*(volatile u32 *)(0xaed801a0UL + %d) = (u32)dali_pp;\n"
+            "\t\t*(volatile u32 *)(0xef820000UL + %d) = (u32)dali_pp;\n"
             "\t\t*(volatile u32 *)(0xaed801a4UL + %d) = (u32)(dali_pp >> 32);\n"
             "\t\t*(volatile u32 *)(0xaed801a8UL + %d) = 0x41504100UL + %dU;\n"
             "\t\t*(volatile u32 *)(0xaed801acUL + %d) = 0U;\n"
