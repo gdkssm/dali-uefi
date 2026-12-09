@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """p258: ramoops 存活边界扫描。
 
-B 槽在 setup_arch 入口把整个 2MB ramoops console 区（0xaec00000 起）
+B 槽在 setup_arch 入口把 ramoops console 区最后 1MB（0xaef00000-0xaf000000）
 按 4KB 步进写 512 个 32-bit 递增序号；回 A 槽读 /sys/fs/pstore/console-ramoops-0，
 从哪个偏移开始序号连续完整，从那里往后就是 A 槽 console 写不到的安全区。
+（console 区 = 0xaee00000-0xaf000000，共 2MB，不可越界。）
 
 序号还带 BUILD_ID 高 16 位做二次校验：value = (bid16 << 16) | index。
 """
@@ -33,7 +34,7 @@ BODY_ARCH = """	/* DALI_LADDER2 scan: 512 x 4KB stamps over ramoops console area
 		volatile u32 *dali_p;
 		int dali_i;
 		for (dali_i = 0; dali_i < 512; dali_i++) {
-			dali_p = (volatile u32 *)__va(0xaee00000UL + (unsigned long)dali_i * 0x1000UL);
+			dali_p = (volatile u32 *)__va(0xaef00000UL + (unsigned long)dali_i * 0x1000UL);
 			dali_p[0] = (0x%04xU << 16) | (unsigned int)dali_i;
 			dali_p[1] = ((0x%04xU << 16) | (unsigned int)dali_i) ^ 0xa5a5a5a5U;
 		}
@@ -48,7 +49,7 @@ if s.count(ANCH_E) != 1:
 BODY = """	/* DALI_LADDER2 embfdt-entry */
 	{
 		volatile unsigned long *%s =
-			(volatile unsigned long *)__va(0xaee00000UL + 0x1000UL);
+			(volatile unsigned long *)__va(0xaef00000UL + 0x1000UL);
 		%s[0] = 0x0000005200004c44UL | ((unsigned long)0x100UL << 32);
 		%s[1] = 0x%04xUL;
 	}
