@@ -403,6 +403,10 @@ jobs:
             || { echo "::error::CONFIG_LOCALVERSION 未对齐 stock"; exit 1; }
           echo "✅ CONFIG_LOCALVERSION 已对齐 stock 后缀"
 
+      # ── 6.9 编译 daliprobe.ko (同一棵 6.6.118 树, 同 vermagic) ──
+      - name: Build daliprobe.ko
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/build_kmod.sh"
+
       # ── 7. 收集产物 ──
       #  不再跑 //common:kernel_aarch64_dist: 它的缓存键与 /Image 不同,
       #  会整编一遍 (~38 min)。产物只需要 Image (+ System.map 供校验),
@@ -411,7 +415,7 @@ jobs:
         run: |
           cd $HOME/k
           B=$(readlink -f bazel-bin/common/kernel_aarch64)
-          for f in Image System.map .config; do
+          for f in Image System.map .config daliprobe.ko; do
             [ -f "$B/$f" ] && cp "$B/$f" out/ || echo "::warning::缺 $B/$f"
           done
           ls -la out/
@@ -560,6 +564,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/out"
           cp -v DroidSpaces-AnyKernel3.zip "$GITHUB_WORKSPACE/out/"
           cp -v Image.lz4 "$GITHUB_WORKSPACE/out/" 2>/dev/null || true
+          cp -v "$HOME/k/out/daliprobe.ko" "$GITHUB_WORKSPACE/out/" 2>/dev/null || echo "::warning::daliprobe.ko 未拷入 out" 
           ls -la "$GITHUB_WORKSPACE/out/"
 
       # ── 9. 上传 ──
