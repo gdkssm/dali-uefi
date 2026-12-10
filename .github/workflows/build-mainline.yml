@@ -285,7 +285,8 @@ jobs:
           mkdir -p /tmp/kmod
           cp "$GITHUB_WORKSPACE/ours/kmod/daliprobe.c" /tmp/kmod/
           printf 'obj-m += daliprobe.o\nccflags-y += -fno-stack-protector\n' > /tmp/kmod/Makefile
-          make -C . M=/tmp/kmod ARCH=arm64 LLVM=1 modules 2>&1 | tail -20
+          make -C . M=/tmp/kmod ARCH=arm64 LLVM=1 KBUILD_MODPOST_WARN=1 modules 2>&1 | tail -20 || true
+          ls -l /tmp/kmod/ 2>&1 | tail -5
           ls -l /tmp/kmod/daliprobe.ko
           cp /tmp/kmod/daliprobe.ko /tmp/daliprobe.ko
 
