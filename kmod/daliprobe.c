@@ -2,6 +2,9 @@
 // 函数地址由 A 槽 /proc/kallsyms 读出后写死（同一开机周期内 KASLR 不变）。
 // 不引用任何内核导出符号，避免 modpost 报 undefined。
 #include <linux/module.h>
+#include <asm/pgtable-types.h>
+#undef PAGE_KERNEL
+#define PAGE_KERNEL ((pgprot_t){ .pgprot = 0x0040000000000703ULL })
 
 #define PA_BASE      0x8bc00000UL
 #define PA_SIZE      0x10000UL
@@ -46,8 +49,7 @@ static int __init daliprobe_init(void)
 	f_close(fp, NULL);
 	f_iounmap(va);
 
-	pr_info("daliprobe: wrote %zd bytes from 0x%lx\n", n, (unsigned long)PA_BASE);
-	return 0;
+	return n > 0 ? 0 : -EIO;
 }
 
 static void __exit daliprobe_exit(void)
