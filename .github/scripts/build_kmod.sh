@@ -42,6 +42,20 @@ echo "== olddefconfig =="
 set -o pipefail
 $MK olddefconfig 2>&1 | tail -5
 
+# 模块 vermagic 必须和 stock 完全一致。手动 kbuild 默认会把 setlocalversion 的
+# "-g<sha>-dirty" 追加到 CONFIG_LOCALVERSION 后面，得到 6.6.118-gf72a...
+# 而 stock 是 6.6.118-android15-8-gf72a...（-android15-8 由 Kleaf 注入）。
+# 这里直接钉死 CONFIG_LOCALVERSION，并用 .scmversion 让 setlocalversion 闭嘴。
+STOCK_VERMAGIC="6.6.118-android15-8-gf72a02f47f4b-abogki551678766-4k"
+BASE_VER="6.6.118"
+LOCALV="-${STOCK_VERMAGIC#$BASE_VER}"
+echo "localversion 钉死: $LOCALV"
+sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"$LOCALV\"|" "$W/.config"
+sed -i 's|^CONFIG_LOCALVERSION_AUTO=.*|# CONFIG_LOCALVERSION_AUTO is not set|' "$W/.config"
+grep -q '^CONFIG_LOCALVERSION=' "$W/.config" || echo "CONFIG_LOCALVERSION=\"$LOCALV\"" >> "$W/.config"
+printf '' > "$K/common/.scmversion"
+find "$K/common" -maxdepth 1 -name '.scmversion' -o -maxdepth 1 -name 'localversion*' | sed 's/^/  scm: /'
+
 echo "== modules_prepare =="
 # 必须是 modules_prepare，不是 prepare：只有它才会跑 `make -f scripts/Makefile.build
 # obj=scripts scripts/module.lds`。缺 scripts/module.lds 时 Makefile.modfinal 里的
@@ -73,12 +87,15 @@ ls -la /tmp/kmod/
 ls -l /tmp/kmod/daliprobe.ko || { echo "::error::daliprobe.ko 未生成 (mod rc=$MOD_RC)"; tail -40 /tmp/mod.log; exit 1; }
 
 echo "== vermagic =="
-python3 - /tmp/kmod/daliprobe.ko <<'PY'
-import re, sys
-d = open(sys.argv[1], 'rb').read()
-m = re.search(rb'vermagic=([^\x00]*)', d)
-print('vermagic:', m.group(1).decode() if m else 'MISSING')
-PY
+echo "kernel.release: $(cat "$W/include/config/kernel.release" 2>/dev/null)"
+KO_VER=$(python3 -c "import re;d=open('/tmp/kmod/daliprobe.ko','rb').read();m=re.search(rb'vermagic=([^\\x00]*)',d);print(m.group(1).decode() if m else '')")
+echo "ko vermagic: $KO_VER"
+case "$KO_VER" in
+  "$STOCK_VERMAGIC "*) : ;;
+  *) echo "::error::ko vermagic 与 stock 不一致 (期望前缀: $STOCK_VERMAGIC)"; exit 1 ;;
+esac
+[ "$KO_VER" = "$STOCK_VERMAGIC SMP preempt mod_unload modversions aarch64" ] \
+  || echo "::warning::尾部与 stock 不同, 设备上可能拒载: $KO_VER"
 
 ls -d "$K/out" >/dev/null 2>&1 || mkdir -p "$K/out"
 cp /tmp/kmod/daliprobe.ko "$K/out/"
