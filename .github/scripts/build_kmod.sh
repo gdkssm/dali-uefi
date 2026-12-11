@@ -29,6 +29,9 @@ ls "$TC/bin/clang" >/dev/null || { echo "::error::找不到 clang"; exit 1; }
 # LLVM=1 会从 PATH 找 llvm-ar/llvm-nm/ld.lld，必须把工具链 bin 放前面，
 # 否则 prepare 阶段 CONFIG_DEBUG_INFO_BTF 的 resolve_btfids 报 llvm-ar: not found
 export PATH="$TC/bin:$PATH"
+# setlocalversion 在源码树是 dirty git 时会往 KERNELRELEASE 追 "+"，
+# 只有 LOCALVERSION 变量存在（哪怕为空）才会跳过；空值不影响 KERNELRELEASE。
+export LOCALVERSION=
 ls "$TC/bin/llvm-ar" "$TC/bin/ld.lld" >/dev/null || { echo "::error::工具链不全"; exit 1; }
 
 echo "== 准备独立输出目录 =="
@@ -48,7 +51,7 @@ $MK olddefconfig 2>&1 | tail -5
 # 这里直接钉死 CONFIG_LOCALVERSION，并用 .scmversion 让 setlocalversion 闭嘴。
 STOCK_VERMAGIC="6.6.118-android15-8-gf72a02f47f4b-abogki551678766-4k"
 BASE_VER="6.6.118"
-LOCALV="-${STOCK_VERMAGIC#$BASE_VER}"
+LOCALV="-${STOCK_VERMAGIC#${BASE_VER}-}"
 echo "localversion 钉死: $LOCALV"
 sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"$LOCALV\"|" "$W/.config"
 sed -i 's|^CONFIG_LOCALVERSION_AUTO=.*|# CONFIG_LOCALVERSION_AUTO is not set|' "$W/.config"
