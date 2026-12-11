@@ -41,6 +41,14 @@ module_param(p_filp_close,    ulong, 0444);
 module_param(p_kernel_write,  ulong, 0444);
 module_param(p_write,         int,   0444);
 
+/* 扫描模式：在 [p_scan_start, +p_scan_len) 里找历史魔数，1MB 一窗 */
+static ulong p_scan_start;
+static ulong p_scan_len;
+module_param(p_scan_start, ulong, 0444);
+module_param(p_scan_len,   ulong, 0444);
+#define SCAN_CHUNK  0x100000UL
+#define SCAN_MAXHIT 200
+
 struct target {
 	unsigned long pa;
 	const char *path;
@@ -61,6 +69,67 @@ struct kfn {
 	filp_close_t    close;
 	kernel_write_t  write;
 };
+
+
+#define M_ALDS 0x53444c41U	/* "ALDS" */
+#define M_DBGC 0x43474244U	/* "DBGC" */
+#define M_1AAB 0x62616131U	/* "1aab" */
+
+static void scan_range(const struct kfn *k)
+{
+	unsigned long off;
+	int hit = 0, chunks = 0, mapped = 0;
+	void *fp;
+	loff_t pos = 0;
+	char line[128];
+	int len;
+
+	fp = k->open("/data/local/tmp/probe_scan.txt",
+		     O_WRONLY | O_CREAT | O_APPEND, 0644);
+	if ((unsigned long)fp > (unsigned long)-4096UL)
+		return;
+
+	len = scnprintf(line, sizeof(line), "=== scan %#lx +%#lx ===\n",
+			p_scan_start, p_scan_len);
+	k->write(fp, line, len, &pos);
+
+	for (off = 0; off < p_scan_len && hit < SCAN_MAXHIT; off += SCAN_CHUNK) {
+		unsigned long pa = p_scan_start + off;
+		unsigned long n = p_scan_len - off;
+		u32 *w, *end;
+		void *va;
+
+		if (n > SCAN_CHUNK)
+			n = SCAN_CHUNK;
+		va = k->map((phys_addr_t)pa, (size_t)n, PAGE_KERNEL);
+		if (!va)
+			continue;
+		mapped++;
+		w = (u32 *)va;
+		end = (u32 *)((char *)va + n - 4);
+		for (; w <= end; w++) {
+			u32 v = *w;
+			const char *tag = NULL;
+
+			if (v == M_ALDS) tag = "ALDS";
+			else if (v == M_DBGC) tag = "DBGC";
+			else if (v == M_1AAB) tag = "1aab";
+			else continue;
+			len = scnprintf(line, sizeof(line), "%s %#lx\n",
+					tag, pa + ((char *)w - (char *)va));
+			k->write(fp, line, len, &pos);
+			if (++hit >= SCAN_MAXHIT)
+				break;
+		}
+		k->unmap(va);
+		chunks++;
+	}
+
+	len = scnprintf(line, sizeof(line), "=== done: %d chunks, %d mapped, %d hits ===\n",
+			chunks, mapped, hit);
+	k->write(fp, line, len, &pos);
+	k->close(fp, NULL);
+}
 
 static int dump_one(const struct kfn *k, const struct target *t)
 {
@@ -146,6 +215,9 @@ static int __init daliprobe_init(void)
 		if (r)
 			ret = r;
 	}
+
+	if (p_scan_len)
+		scan_range(&k);
 
 	return ret;
 }
