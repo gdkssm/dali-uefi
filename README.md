@@ -1,88 +1,126 @@
-# Redmi K80 Ultra (dali / MT6991) — Linux / UEFI 双系统研究记录
+# Redmi K80 Ultra (dali / MT6991) — Linux 内核移植记录
 
-本仓库记录在一台 **Redmi K80 Ultra（代号 dali，MT6991，Android 17 / CP2A.260605.016）** 上尝试
-"Android + 自研 Linux/UEFI" 双启动的完整过程、脚本、日志与结论。
+在 **Redmi K80 Ultra**（代号 `dali`，MT6991，Android 17）上把主线 Linux 跑起来的完整过程：
+自编内核、打包、刷写、卡点定位、以及所有失败的尝试。
 
-## 设备与当前状态（2026-11-29）
+仓库是**公开**的，正文说明与脚本开放，**设计笔记与调试细节已加密**（见下）。
+
+---
+
+## 文档加密说明
+
+所有 `*.md.enc` 用 **AES-256-CBC / PBKDF2 / 300000 轮**加密：
+
+```sh
+KEY=$(cat docs_key.txt)          # 32 字节 hex，另存于私有仓库
+printf '%s' "$KEY" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 300000 \
+  -in notes_progress.md.enc -out notes_progress.md -pass stdin
+```
+
+加密文件：
+
+| 文件 | 内容 |
+|---|---|
+| `HANDOFF.md.enc` | 交接手册（从这里开始读） |
+| `notes_mainline73_progress.md.enc` | 主线 7.3 移植全过程 |
+| `notes_ufs_progress.md.enc` | UFS 打通记录 |
+| `notes_rootfs_plan.md.enc` / `notes_rootfs_try.md.enc` | rootfs 方案与试错 |
+| `notes_flash-runbook.md.enc` | 刷写操作手册 |
+| `notes_progress.md.enc` | 早期进度 |
+| `notes_handoff_20261206_night.md.enc` | 阶段性交接 |
+| `kernel/docs/*.md.enc` | 内核侧技术笔记 |
+
+仓库外的说明（本文件、`images/`、`kernel/`）保持明文。
+
+---
+
+## 设备状态
 
 | 项 | 值 |
 |---|---|
 | 设备 | Redmi K80 Ultra，`dali`，MT6991 |
-| 系统 | `CP2A.260605.016`，A/B 双槽，当前槽 `_a` |
-| Bootloader | 已通过第三方工具解锁（基于 `oem setmtklks` token），`fastboot getvar unlocked: yes` |
+| 系统 | Android 17，A/B 双槽，当前 `_a` |
+| Bootloader | 已解锁（第三方工具 `oem setmtklks`） |
 | Root | KernelSU（在 `init_boot_a`） |
-| `/data` | 480 GB，加密（dm-default-key），完好 |
+| `/data` | 480 GB，加密（dm-default-key） |
 
-## 关键结论（踩坑总结）
+**铁律**
 
-1. **`fastboot boot` / `fastboot oem` 被移除**，只能用分区刷写。
-2. **内核必须 gzip 压缩**；裸 arm64 `Image` 或自制 LZ4-legacy 会让 LK panic：
-   `No magic number of compression is found!` → `SYSTEM_RESET2 with BL33 crash`。
-3. **A/B 槽的 LK 不是同一份**：`lk_a` 构建于 2026-04-20（含 `oem chkmtklks/setmtklks`），
-   `lk_b` 构建于 2026-11-06（安全库重写、无上述命令）。切到 B 槽会加载 `lk_b`。
-4. **B 槽没有 system**：`super` 里只有 `_a` 的逻辑分区，没有 `system_b`。
-5. **AVB 行为**：
-   - 解锁态（`img_auth_required = 0`）下 LK 对 boot 类哈希不匹配**报错放行**；
-   - `vbmeta` 必须是**原厂签名**的：无签名 vbmeta 直接 `OK_NOT_SIGNED` → `logo_index=2`
-     （即屏幕上那张 "the system has been destroyed" 图，实体是 `logo` 分区里的图片，不是文字）。
-6. **ramdisk 的实际来源**（本仓库最重要的发现）：
-   内核收到的 initrd = `[vendor_boot_* 的 ramdisk][init_boot_* 的 ramdisk]`，
-   **内核只解包第一个**。因此：
-   - 放进 `boot_*` 的 ramdisk 会被 LK 直接忽略；
-   - 放进 `init_boot_*` 的 initramfs 虽然会被拼接，但排在 vendor ramdisk 之后，**永远不被解包**；
-   - 想注入自己的 init，**必须合并进 `vendor_boot_*` 的 ramdisk**。
-7. 面板是 DSI command 模式 + DSC，`CONFIG_FB=n`、`CONFIG_VT=n`，**无法做文字控制台**，
-   所有"往显存画字"的方案都看不到。
-8. Watchdog：`/proc/device-tree/watchdog@1c010000`，踢狗 = 往 `0x1C010008` 写 `0x1971`（已验证）。
-9. `pstore`/`ramoops` 在正常启动时 `/sys/fs/pstore` 为空，但 **panik 记录会留在
-   `dmesg-ramoops-0`**，是排查自定义内核启动失败最有效的手段。
+- A 槽只跑 Android，**任何实验不许写入**。
+- 实验只碰 `boot_b` / `init_boot_b` / `vendor_boot_b` / `misc`。
+- `lk_a` / `lk_b` 永不写。
+- 每次分区写入前单独确认。
+
+---
+
+## 当前进度
+
+- **UFS 已打通**（p142）：多遍加载 + 黑名单绕过，`/dev/sdc` 可见 96 个分区。
+- **自编内核已能进 `primary_entry` 并执行 C 代码**，但死在 `start_kernel` 之前，
+  控制台无任何 printk 输出。
+- 卡点特征：A 槽 `pstore` 会在约 100 秒内被自己的 console 环写满整圈覆盖，
+  A 槽也没有 `/dev/mem`、`/proc/kcore`，读回通道本身是难题。
+- 目前用**与设备同版本（6.6.118）的 GKI 树**编译 `daliprobe.ko` 建立读回通道
+  （`ksud insmod` 可用；vermagic 必须与 A 槽一致，故不能用 7.3 树编的模块）。
+
+详细时间线在上面的加密文档里。
+
+---
 
 ## 目录
 
-- `probe/` — 所有脚本与文档
-  - `findings.md` — 阶段性结论汇总
-  - `bootshim_plan.md` — BootShim（aarch64 裸机）设计
-  - `mkboot2.py` — MTK boot.img 打包（gzip 内核 + ramdisk）
-  - `slotctl.py` — MTK `boot_ctrl`（misc 偏移 `0x800`）解析/写入
-  - `build_initramfs.py` / `build_mini_initramfs.sh` — initramfs 构建
-  - `push_to_github.py` — 本仓库的自动上传脚本
-- `logs/` — 内核控制台、panic 记录、`config.gz` 等
-- `linux/` — initramfs 构建原料与脚本
+```
+kernel/          内核侧：上游 patch 脚本、dts、initramfs、boot.img 打包
+  patch-*.py     stepmark / 面包屑 / 异常向量探针等补丁生成器
+  mkboot.py      MTK boot.img 打包（gzip 内核 + ramdisk）
+  mk_initboot.py init_boot 打包
+  initramfs/     最小 init 与 busybox rootfs
+  docs/          加密技术笔记
+bootshim/        aarch64 裸机 BootShim（EL1 接手 → 搬内核 → 跳转）
+kmod/            daliprobe：ioremap 读物理内存的探针模块源码
+images/         分区镜像存档（xz 压缩，附 MD5SUMS）
+_bundle/        原始日志、vendor ramdisk 析出物、内核 config
+.github/        CI：构建、打包、校验
+```
 
-## 2026-11-29 晚：B 槽注入实验结论
+---
 
-### 硬约束（新增）
+## 构建
 
-- **A 槽只做 Android，禁止任何实验写入**。所有实验只碰 `boot_b` / `init_boot_b` / `vendor_boot_b` / `vbmeta_b`。
-- **`lk_a` / `lk_b` 一律不写**（当晚有一次经用户明确授权把 `lk_b` 写成 `lk_a` 的代码，之后应恢复原样）。
+两条独立的构建线：
 
-### 已证实
+| Workflow | 用途 | 产物 |
+|---|---|---|
+| `build-mainline.yml` | 主线 linux-7.3（`liudaoziwa/mainline-mt6991`） | `Image` / `Image.gz` + `daliprobe.ko` |
+| `build-kernel.yml` | GKI 6.6.118（ACK `android15-6.6.118_r00`，Kleaf） | `Image` + AnyKernel3 包 |
 
-1. 只要**保持镜像布局**，LK 会加载并跳转自定义内核：
-   `kernel_sz=0x01082c34` → `decompress kernel image...` → `lk finished --> jump to linux kernel 64Bit`。
-2. AVB 对哈希不匹配**容忍**（`avb_ret = 0`），卡人的不是哈希而是镜像结构。
-3. **整镜像重建 `vendor_boot_b` 会被 LK 拒绝**（`load_bootinfo_from_hdr:79: invalid boot image header`）；
-   **原地替换 ramdisk 区域**（其余字节与 footer 保持不变）则可以通过。
-4. 内核最终执行的仍是 **Android 的 init**（`init: init first stage started!`），
-   我们追加到 `init_boot_b` ramdisk 里的 `/init` 没有被采用。
-5. 槽 B 的 Android init 会因 `partition(s) not found ... super, vbmeta_b` 而 panic —— B 槽本质上没有可用 system。
-6. 我们的 cpio 生成器曾有对齐 bug（应按 `110 + namesize` 对齐），已修复。
+都是 `workflow_dispatch`，在 Actions 页手动触发。
 
-### 结论
+主线构建流程：clone 上游 → 应用 `kernel/patch-*.py` → 注入 dts → `make` → 上传 `Image`。
+CCache 缓存在 `.github/workflows/build-mainline.yml` 里配好，第二次起明显变快。
 
-**initramfs 路线在 B 槽不可行**。B 槽没有 system，内核的 init 又被 Android ramdisk 占用。
+---
 
-### 下一步：裸机 BootShim（B 槽）
+## 关键结论（踩坑总结）
 
-已被验证可行的事实：LK 会把 boot 分区内容当作内核加载并**直接跳转执行**（早期 gzip 探针即如此）。
+1. **`fastboot boot` 被移除**，只能刷分区。
+2. **内核必须 gzip 压缩**，裸 `Image` 会让 LK panic（`No magic number of compression is found!`）。
+3. **A/B 槽的 LK 不是同一份**：`lk_b` 是新版安全库，`oem chkmtklks/setmtklks` 已不存在。
+4. **B 槽没有 system**：`super` 里只有 `_a` 的逻辑分区。
+5. **AVB**：解锁态下哈希不匹配报错放行；但 `vbmeta` 必须是原厂签名，否则
+   `OK_NOT_SIGNED` → 屏幕显示 "the system has been destroyed"（实际是 `logo` 分区的图片）。
+6. **ramdisk 来源**：内核收到的 initrd = `vendor_boot_*` 的 ramdisk + `init_boot_*` 的 ramdisk，
+   **只解包第一个**。要注入自己的 init 必须合并进 `vendor_boot_*`。
+7. **面板是 DSI command 模式 + DSC**，`CONFIG_FB=n`、`CONFIG_VT=n`，没有文字控制台。
+8. **Watchdog**：往 `0x1C010008` 写 `0x1971` 踢狗（已验证）。
+9. **`pstore` 不可靠**：A 槽的 console 环 2 MB 大约 100 秒写满一圈，
+   上一次启动留下的探针数据会被覆盖，回 A 槽后必须尽快读。
+10. **原样重建 `vendor_boot_b` 会被 LK 拒绝**（`invalid boot image header`），
+    只能原地替换 ramdisk 区域，其余字节保持不变。
 
-因此把 **BootShim（aarch64 裸机载荷）** 放进 `boot_b`：
+---
 
-1. EL1 接手、踢看门狗（`*(u32*)0x1C010008 = 0x1971`）；
-2. 把自己搬到安全地址（避免与内核目标地址 `0x80080000` 冲突）；
-3. 把内嵌的 Linux `Image`（约 37 MB）搬到 `0x80080000`；
-4. 修补 FDT `/chosen` 的 `linux,initrd-start/end` 指向内嵌 initramfs；
-5. 原样传递 LK 已准备好的 DTB（`x0`），跳转内核入口。
+## 免责声明
 
-不依赖 `system_b`、不依赖 Android 的 initramfs，只需要"LK 跳转执行"这一个行为。
-
+本仓库记录的是在一台**已解锁、已自行承担风险**的个人设备上的实验。
+照做可能变砖、丢数据、失去保修。自行判断，后果自负。
