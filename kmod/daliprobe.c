@@ -121,8 +121,13 @@ static void scan_range(const struct kfn *k)
 			else if (v == M_DBGC) tag = "DBGC";
 			else if (v == M_1AAB) tag = "1aab";
 			else continue;
-			len = scnprintf(line, sizeof(line), "%s %#lx\n",
-					tag, pa + ((char *)w - (char *)va));
+			if (v == M_ALDS && w + 1 <= end)
+				len = scnprintf(line, sizeof(line),
+						"%s %#lx step=%u\n", tag,
+						pa + ((char *)w - (char *)va), w[1]);
+			else
+				len = scnprintf(line, sizeof(line), "%s %#lx\n",
+						tag, pa + ((char *)w - (char *)va));
 			k->write(fp, line, len, &pos);
 			if (++hit >= SCAN_MAXHIT)
 				break;
