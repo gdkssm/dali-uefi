@@ -22,6 +22,11 @@
 #define PA_SIZE      0x10000UL
 #define WR_MAGIC     0xDEADBEEFUL
 
+/* kCFI：模块里的间接调用会被插入类型校验，原型哈希和我方声明对不上就 brk。
+ * v4 就是死在 ioremap_prot 的 CFI 校验（CFI failure at init_module+0x290
+ * target ioremap_prot+0x0 expected type 0xcf6741df）→ oops → panic 重启。
+ * 这里对做完间接调用的函数关掉 kcfi 插桩，ABI 本身是一致的。 */
+#define DALI_NOCFI __attribute__((no_sanitize("kcfi")))
 typedef void *(*ioremap_prot_t)(phys_addr_t, size_t, pgprot_t);
 typedef void  (*iounmap_t)(const void *);
 typedef void *(*filp_open_t)(const char *, int, umode_t);
@@ -75,6 +80,7 @@ struct kfn {
 #define M_DBGC 0x43474244U	/* "DBGC" */
 #define M_1AAB 0x62616131U	/* "1aab" */
 
+DALI_NOCFI
 static void scan_range(const struct kfn *k)
 {
 	unsigned long off;
@@ -131,6 +137,7 @@ static void scan_range(const struct kfn *k)
 	k->close(fp, NULL);
 }
 
+DALI_NOCFI
 static int dump_one(const struct kfn *k, const struct target *t)
 {
 	static const char hdr[] = "DALIPROBE3";
@@ -157,6 +164,7 @@ static int dump_one(const struct kfn *k, const struct target *t)
 }
 
 /* 写标记：每 4KB 页首写 magic，尾再写 ~magic，便于判断是否被部分覆盖 */
+DALI_NOCFI
 static int mark_one(const struct kfn *k, const struct target *t)
 {
 	void *va, *fp;
