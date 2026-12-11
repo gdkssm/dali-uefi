@@ -45,6 +45,7 @@ ANCHORS = [
     ("\tmsr\tttbr0_el1, x2\t\t\t// load TTBR0\n", 22, "after"),
     ("\tload_ttbr1 x1, x1, x3\n", 23, "after"),
     ("\tset_sctlr_el1\tx0\n", 24, "before"),
+    ("\tset_sctlr_el1\tx0\n", 25, "after"),
 ]
 
 

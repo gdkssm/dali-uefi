@@ -81,7 +81,7 @@ jobs:
           chmod +x src/scripts/* 2>/dev/null || true
           ls src/build.sh src/rmx6688.fragment
 
-          cp ours/kernel/dts/*.dts ours/kernel/dts/*.dtsi src/arch/arm64/boot/dts/mediatek/
+          cp kernel/dts/*.dts kernel/dts/*.dtsi src/arch/arm64/boot/dts/mediatek/
           cd src/arch/arm64/boot/dts/mediatek
           sed -i 's#^\(dtb-\$(CONFIG_ARCH_MEDIATEK)\) += mt6991-realme-rmx6688.dtb#\1 += mt6991-realme-rmx6688.dtb mt6991-xiaomi-dali.dtb#' Makefile
           grep -n 'mt6991' Makefile | head
@@ -93,8 +93,8 @@ jobs:
           FAULTVEC: ${{ inputs.faultvec }}
         run: |
           cd src
-          if [ "${TUNE:-off}" != off ]; then python3 "$GITHUB_WORKSPACE/ours/kernel/patch-skip.py"; fi
-          P="$GITHUB_WORKSPACE/ours/kernel"
+          if [ "${TUNE:-off}" != off ]; then python3 "$GITHUB_WORKSPACE/kernel/patch-skip.py"; fi
+          P="$GITHUB_WORKSPACE/kernel"
           export BUILD_ID="$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
           echo "BUILD_ID=${BUILD_ID:0:8}"
           rc=0
@@ -154,7 +154,7 @@ jobs:
 
       - name: initramfs
         run: |
-          cd ours/kernel/initramfs
+          cd kernel/initramfs
           chmod +x init bin/* 2>/dev/null || true
           find . -print0 | cpio --null -o -H newc --owner=0:0 2>/dev/null | gzip -9 > /tmp/initramfs.cpio.gz
           ls -l /tmp/initramfs.cpio.gz
