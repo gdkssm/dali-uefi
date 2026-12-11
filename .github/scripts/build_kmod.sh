@@ -60,20 +60,8 @@ tail -12 /tmp/mod.log
 # 这棵树在 O= 外部模块模式下 .ko 目标规则不生效（.o/.mod/.mod.c 都生成了，
 # 报 "No rule to make target .../daliprobe.ko"）。此时手动补 .mod.o + ld.lld。
 if [ ! -f /tmp/kmod/daliprobe.ko ]; then
-  echo "== fallback: modules 未产出 .ko，尝试显式目标 =="
-  set +e
-  $MK M=/tmp/kmod /tmp/kmod/daliprobe.mod.o >> /tmp/mod.log 2>&1
-  $MK M=/tmp/kmod /tmp/kmod/daliprobe.ko >> /tmp/mod.log 2>&1
-  set -e
-fi
-
-if [ ! -f /tmp/kmod/daliprobe.ko ] && [ -f /tmp/kmod/daliprobe.o ] && [ -f /tmp/kmod/daliprobe.mod.o ]; then
-  echo "== fallback: 手动 ld.lld -r =="
-  LDS=$W/scripts/module.lds
-  [ -f "$LDS" ] || LDS=$K/common/scripts/module.lds
-  echo "lds: $LDS"
-  ld.lld -r --build-id=sha1 -T "$LDS" \
-    -o /tmp/kmod/daliprobe.ko /tmp/kmod/daliprobe.o /tmp/kmod/daliprobe.mod.o
+  echo "== fallback: 复用 .o 的 kbuild 命令行编 .mod.o，再 ld.lld 链接 =="
+  python3 "$GITHUB_WORKSPACE/.github/scripts/kmod_fallback.py" "$W" || true
 fi
 
 ls -la /tmp/kmod/
