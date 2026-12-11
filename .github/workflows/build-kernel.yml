@@ -20,13 +20,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # ── 1. 释放磁盘 ──
+      # ── 1. 释放磁盘（后台跑，和下面的网络 IO 重叠） ──
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+          # 删这几项只是为了腾 ~15G 给 bazel；它们和构建无关，
+          # 放后台与 repo sync / clone 并行，省掉原本的 0.6~4.5 分钟。
+          nohup sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
                       /opt/hostedtoolcache /usr/local/share/boost \
-                      /usr/share/swift /usr/local/.ghcup /opt/az /usr/lib/jvm
-          sudo apt-get clean
+                      /usr/share/swift /usr/local/.ghcup /opt/az /usr/lib/jvm \
+                      > /tmp/freedisk.log 2>&1 &
+          echo "background rm started"
           df -h /
 
       # ── 2. 依赖 ──
@@ -37,9 +40,19 @@ jobs:
             bison bc rsync openssl zip unzip cpio pahole \
             libssl-dev libelf-dev libncurses-dev
 
+      # ── 2.5 源树缓存：repo sync + ACK clone 原本约 4 分钟 ──
+      #     key 只跟 tag 绑定，改 workflow 不会失效；改了 sync 内容再手动升 v2。
+      - name: Restore source tree cache
+        id: ksrc
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/k
+          key: ksrc-android15-6.6.118-v1
+
       # ── 3. AOSP 构建环境 (提供 build/ 和 prebuilts/) ──
       - name: Sync AOSP build env
         run: |
+          if [ -f "$HOME/k/.ksrc_ok" ]; then echo "source cache hit, 跳过 repo sync"; exit 0; fi
           mkdir -p $HOME/k && cd $HOME/k
           repo init -u https://android.googlesource.com/kernel/manifest \
                     -b common-android15-6.6 --depth=1
@@ -57,6 +70,7 @@ jobs:
       #    本质就是干净的 ACK 树, 换掉不丢东西, 还对齐了版本。
       - name: Get kernel source (ACK 6.6.118)
         run: |
+          if [ -f "$HOME/k/.ksrc_ok" ]; then echo "source cache hit, 跳过 ACK clone"; exit 0; fi
           cd $HOME/k
           rm -rf common
           TAG=android15-6.6.118_r00
@@ -70,6 +84,14 @@ jobs:
           grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL|EXTRAVERSION)' common/Makefile
           test "$(grep -m1 '^SUBLEVEL' common/Makefile | awk '{print $3}')" = "118" \
             || { echo "::error::版本不是 6.6.118"; exit 1; }
+          touch $HOME/k/.ksrc_ok
+
+      - name: Save source tree cache
+        if: steps.ksrc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/k
+          key: ksrc-android15-6.6.118-v1
 
       # ── 5. DroidSpaces 所需配置 ──
       - name: Apply DroidSpaces patches and configs
@@ -314,6 +336,9 @@ jobs:
       # ── 6. 编译 ──
       - name: Build kernel
         run: |
+          # 等后台 rm 收工（Free disk space 里 nohup 出去的），否则可能中途没空间
+          for i in $(seq 60); do pgrep -f 'rm -rf /opt/hostedtoolcache' >/dev/null || break; sleep 3; done
+          df -h / | tail -1
           cd $HOME/k
           # 与设备 stock 对齐: CONFIG_LTO_NONE=y (实测 /proc/config.gz)
           # 顺带规避 ubuntu runner 16G 内存下 LTO=thin 链接 vmlinux 的 OOM 风险
