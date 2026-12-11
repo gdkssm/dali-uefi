@@ -35,7 +35,7 @@
 | `patch-ladder2.py` | 阶梯式内存写入探针 |
 | `dts/` | 设备树 |
 | `initramfs/` | busybox rootfs（`init` 为静态编译入口） |
-| `docs/` | 加密的技术笔记 |
+| `docs/` | 技术笔记（已加密） |
 
 ## 参考
 
@@ -44,5 +44,3 @@
 - `docs/NOTES_config_diff.md.enc` — config 差异
 - `docs/NOTES_cyberkernel_diff.md.enc` — 与第三方内核的对比
 - `docs/NOTES_flash_risks.md.enc` — 刷机风险
-
-解密方法见仓库根 `README.md`。

@@ -3,34 +3,13 @@
 在 **Redmi K80 Ultra**（代号 `dali`，MT6991，Android 17）上把主线 Linux 跑起来的完整过程：
 自编内核、打包、刷写、卡点定位、以及所有失败的尝试。
 
-仓库是**公开**的，正文说明与脚本开放，**设计笔记与调试细节已加密**（见下）。
+仓库是**公开**的，正文说明与脚本开放，**文档已加密**。
 
 ---
 
-## 文档加密说明
+## 文档加密
 
-所有 `*.md.enc` 用 **AES-256-CBC / PBKDF2 / 300000 轮**加密：
-
-```sh
-KEY=$(cat docs_key.txt)          # 32 字节 hex，另存于私有仓库
-printf '%s' "$KEY" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 300000 \
-  -in notes_progress.md.enc -out notes_progress.md -pass stdin
-```
-
-加密文件：
-
-| 文件 | 内容 |
-|---|---|
-| `HANDOFF.md.enc` | 交接手册（从这里开始读） |
-| `notes_mainline73_progress.md.enc` | 主线 7.3 移植全过程 |
-| `notes_ufs_progress.md.enc` | UFS 打通记录 |
-| `notes_rootfs_plan.md.enc` / `notes_rootfs_try.md.enc` | rootfs 方案与试错 |
-| `notes_flash-runbook.md.enc` | 刷写操作手册 |
-| `notes_progress.md.enc` | 早期进度 |
-| `notes_handoff_20261206_night.md.enc` | 阶段性交接 |
-| `kernel/docs/*.md.enc` | 内核侧技术笔记 |
-
-仓库外的说明（本文件、`images/`、`kernel/`）保持明文。
+设计笔记与调试细节均已加密（`*.md.enc`）。
 
 ---
 
