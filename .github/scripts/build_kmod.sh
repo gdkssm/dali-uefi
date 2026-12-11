@@ -42,8 +42,13 @@ echo "== olddefconfig =="
 set -o pipefail
 $MK olddefconfig 2>&1 | tail -5
 
-echo "== prepare =="
-$MK prepare > /tmp/prep.log 2>&1 || { echo "::error::prepare 失败"; tail -30 /tmp/prep.log; exit 1; }
+echo "== modules_prepare =="
+# 必须是 modules_prepare，不是 prepare：只有它才会跑 `make -f scripts/Makefile.build
+# obj=scripts scripts/module.lds`。缺 scripts/module.lds 时 Makefile.modfinal 里的
+# `%.ko: %.o %.mod.o scripts/module.lds` 模式规则不可用，于是报
+# "No rule to make target '/tmp/kmod/daliprobe.ko'"。
+$MK modules_prepare > /tmp/prep.log 2>&1 || { echo "::error::modules_prepare 失败"; tail -30 /tmp/prep.log; exit 1; }
+[ -f "$W/scripts/module.lds" ] || { echo "::error::scripts/module.lds 未生成"; tail -20 /tmp/prep.log; exit 1; }
 [ -f "$W/include/config/auto.conf" ] || { echo "::error::prepare 没产出 auto.conf"; exit 1; }
 grep -c . "$W/include/generated/autoconf.h" | sed 's/^/autoconf.h lines: /'
 
