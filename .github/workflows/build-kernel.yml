@@ -385,19 +385,11 @@ jobs:
           if [ "$MB" -gt 0 ] && [ "$MB" -lt 9000 ]; then echo "save=yes" >> $GITHUB_OUTPUT
           else echo "save=no" >> $GITHUB_OUTPUT; fi
 
-      # 缓存 key 必须带 run_id(同 key 不能覆盖), 所以每轮都会新增一份 1.1 GB;
-      # 存之前把同前缀的旧条目删掉, 否则几轮就撑爆 10 GB 配额把源树缓存挤掉。
-      - name: Purge old kleaf cache
-        if: steps.csz.outputs.save == 'yes'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh api --paginate "repos/${{ github.repository }}/actions/caches?per_page=100" \
-            --jq '.actions_caches[] | select(.key|startswith("kleaflocal-v1")) | .id' \
-            | xargs -r -n1 gh api -X DELETE "repos/${{ github.repository }}/actions/caches/{}" || true
-
+      # key 带 run_id(同 key 不能覆盖), 每轮都会新增一份 ~1.1 GB。
+      # 策略: 先存新的, 再按前缀把旧条目删到只剩最近 2 份。
       - name: Save kleaf local cache
-        if: steps.csz.outputs.save == 'yes'
+        id: csave
+        if: success() && steps.csz.outputs.save == 'yes'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -405,6 +397,16 @@ jobs:
             ~/k/bazel-out
             ~/.cache/bazel
           key: kleaflocal-v1-${{ github.run_id }}
+
+      - name: Trim kleaf caches (keep 2 newest)
+        if: steps.csave.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --paginate "repos/${{ github.repository }}/actions/caches?per_page=100" \
+            --jq '[.actions_caches[] | select(.key|startswith("kleaflocal-v1"))]
+                  | sort_by(.created_at) | reverse | .[2:] | .[].id' \
+            | xargs -r -n1 gh api -X DELETE "repos/${{ github.repository }}/actions/caches/{}" || true
 
       # ── 6.2 校验: 兼容符号是否真编进内核并导出 ──
       #   以 x86 主机上的 vmlinux ELF 为准 (System.map 在 Kleaf 下可能不含

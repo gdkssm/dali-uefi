@@ -236,8 +236,9 @@ jobs:
           grep -E '^CONFIG_ARM64_EMBEDDED_DTB=|^CONFIG_ARM64_EMBEDDED_DTB_SOURCE=' .config
           grep -E '^CONFIG_CMDLINE_FORCE=' .config || echo 'CMDLINE_FORCE 未设置（用 bootloader/dts 的 cmdline）'
 
-      - name: ccache
-        uses: actions/cache@v4
+      - name: Restore ccache
+        id: ccr
+        uses: actions/cache/restore@v4
         with:
           path: ~/.ccache
           key: ccache-${{ inputs.dtb }}-${{ inputs.initramfs }}-${{ hashFiles('kernel/rmx6688.fragment') }}-${{ github.run_id }}
@@ -278,6 +279,25 @@ jobs:
           print('head', d[:8].hex(), 'text_off', int.from_bytes(d[8:16],'little'))
           EOF
 
+
+      # 先存新的, 再把本 workflow 的旧 ccache 删到只剩最近 2 份
+      - name: Save ccache
+        id: ccs
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ inputs.dtb }}-${{ inputs.initramfs }}-${{ hashFiles('kernel/rmx6688.fragment') }}-${{ github.run_id }}
+
+      - name: Trim ccache (keep 2 newest)
+        if: steps.ccs.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --paginate "repos/${{ github.repository }}/actions/caches?per_page=100" \
+            --jq '[.actions_caches[] | select(.key|startswith("ccache-"))]
+                  | sort_by(.created_at) | reverse | .[2:] | .[].id' \
+            | xargs -r -n1 gh api -X DELETE "repos/${{ github.repository }}/actions/caches/{}" || true
 
       - uses: actions/upload-artifact@v4
         with:
