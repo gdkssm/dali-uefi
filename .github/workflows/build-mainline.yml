@@ -279,37 +279,9 @@ jobs:
           EOF
 
 
-      - name: probe module
-        run: |
-          set -x
-          cd src
-          mkdir -p /tmp/kmod
-          cp "$GITHUB_WORKSPACE/ours/kmod/daliprobe.c" /tmp/kmod/
-          ls -l Module.symvers 2>&1 || echo "no symvers"
-          printf 'obj-m += daliprobe.o\nccflags-y += -fno-stack-protector\nVERMAGIC_DEVICE=6.6.118-android15-8-g54a15cf3acba-4k\n' > /tmp/kmod/Makefile
-          make ARCH=arm64 LLVM=1 modules_prepare 2>&1 | tail -3
-          make ARCH=arm64 LLVM=1 KBUILD_MODPOST_WARN=1 M=/tmp/kmod modules 2>&1 | tail -20 || true
-          ls -l /tmp/kmod/ 2>&1 | tail -5
-          ls -l /tmp/kmod/daliprobe.ko
-          python3 - <<'PY'
-import re,sys
-p='/tmp/kmod/daliprobe.ko'
-d=open(p,'rb').read()
-new=b'6.6.118-android15-8-g54a15cf3acba-4k SMP preempt mod_unload modversions aarch64'
-m=re.search(rb'vermagic=([^\x00]*)', d)
-old_v=m.group(1) if m else b''
-print('old vermagic:', old_v)
-if m:
-    d=d[:m.start(1)]+new+b'\x00'*(len(old_v)-len(new))+d[m.end(1):] if len(old_v)>=len(new) else d
-open(p,'wb').write(d)
-print('new vermagic:', re.search(rb'vermagic=([^\x00]*)', d).group(1))
-PY
-          cp /tmp/kmod/daliprobe.ko /tmp/daliprobe.ko
-
       - uses: actions/upload-artifact@v4
         with:
           name: mainline-Image-${{ inputs.dtb }}-${{ inputs.initramfs }}
           path: |
             src/arch/arm64/boot/Image
-            /tmp/daliprobe.ko
           if-no-files-found: error
