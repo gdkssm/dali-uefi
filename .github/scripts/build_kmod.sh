@@ -26,25 +26,35 @@ grep -E '^CONFIG_LOCALVERSION=|^CONFIG_ARM64_4K_PAGES=' "$CFG" || true
 TC=$K/prebuilts/clang/host/linux-x86/clang-r510928
 echo "clang: $TC"
 ls "$TC/bin/clang" >/dev/null || { echo "::error::找不到 clang"; exit 1; }
+# LLVM=1 会从 PATH 找 llvm-ar/llvm-nm/ld.lld，必须把工具链 bin 放前面，
+# 否则 prepare 阶段 CONFIG_DEBUG_INFO_BTF 的 resolve_btfids 报 llvm-ar: not found
+export PATH="$TC/bin:$PATH"
+ls "$TC/bin/llvm-ar" "$TC/bin/ld.lld" >/dev/null || { echo "::error::工具链不全"; exit 1; }
 
 echo "== 准备独立输出目录 =="
 rm -rf "$W" && mkdir -p "$W"
 cp "$CFG" "$W/.config"
 cp "$KSYM" "$W/Module.symvers"
 
-MK="make -C $K/common O=$W ARCH=arm64 CC=$TC/bin/clang LD=$TC/bin/ld.lld LLVM=1 LLVM_IAS=1"
+MK="make -C $K/common O=$W ARCH=arm64 LLVM=1 LLVM_IAS=1"
 
-echo "== olddefconfig + prepare =="
+echo "== olddefconfig =="
+set -o pipefail
 $MK olddefconfig 2>&1 | tail -5
-$MK prepare 2>&1 | tail -20
+
+echo "== prepare =="
+$MK prepare > /tmp/prep.log 2>&1 || { echo "::error::prepare 失败"; tail -30 /tmp/prep.log; exit 1; }
 [ -f "$W/include/config/auto.conf" ] || { echo "::error::prepare 没产出 auto.conf"; exit 1; }
+grep -c . "$W/include/generated/autoconf.h" | sed 's/^/autoconf.h lines: /'
 
 echo "== 编 daliprobe.ko =="
 rm -rf /tmp/kmod && mkdir -p /tmp/kmod
 cp "$SRC/daliprobe.c" /tmp/kmod/
 printf 'obj-m += daliprobe.o\n' > /tmp/kmod/Makefile
-$MK M=/tmp/kmod KBUILD_MODPOST_WARN=1 modules 2>&1 | tail -25
-ls -l /tmp/kmod/daliprobe.ko || { echo "::error::daliprobe.ko 未生成"; exit 1; }
+$MK M=/tmp/kmod KBUILD_MODPOST_WARN=1 modules > /tmp/mod.log 2>&1 || {
+  echo "::error::modules 失败"; tail -40 /tmp/mod.log; ls -la /tmp/kmod/; exit 1; }
+ls -la /tmp/kmod/
+ls -l /tmp/kmod/daliprobe.ko || { echo "::error::daliprobe.ko 未生成"; tail -20 /tmp/mod.log; exit 1; }
 
 echo "== vermagic =="
 python3 - /tmp/kmod/daliprobe.ko <<'PY'
