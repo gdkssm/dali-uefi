@@ -301,6 +301,16 @@ jobs:
           grep -n 'mtk_compat' drivers/android/Makefile drivers/android/vendor_hooks.c
           wc -l include/trace/hooks/mtk_compat.h drivers/android/mtk_compat.c
 
+      # ── 5.5 bazel disk cache (Kleaf 不走 ccache, 只能靠 bazel 自己的 action cache) ──
+      - name: Bazel disk cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/bazel-disk
+          key: bazeldisk-${{ hashFiles('.github/workflows/build-kernel.yml', '.github/scripts/mtk_compat/**') }}-${{ github.run_id }}
+          restore-keys: |
+            bazeldisk-${{ hashFiles('.github/workflows/build-kernel.yml', '.github/scripts/mtk_compat/**') }}-
+            bazeldisk-
+
       # ── 6. 编译 ──
       - name: Build kernel
         run: |
@@ -315,8 +325,8 @@ jobs:
           # —— bazel sandbox 只透传声明的环境变量, 且 Kleaf 硬编码 SOURCE_DATE_EPOCH=0。
           # 编译日期在打包阶段直接在产物里等长改写 (见 fix_vermagic.py)。
           echo "build opts: $OPT"
-          tools/bazel build --config=fast $OPT //common:kernel_aarch64/Image
-          tools/bazel build --config=fast $OPT //common:kernel_aarch64
+          # 只跑一次：//common:kernel_aarch64 已包含 Image 与 Module.symvers
+          tools/bazel build --config=fast $OPT --disk_cache=$HOME/.cache/bazel-disk //common:kernel_aarch64
 
       # ── 6.2 校验: 兼容符号是否真编进内核并导出 ──
       #   以 x86 主机上的 vmlinux ELF 为准 (System.map 在 Kleaf 下可能不含
