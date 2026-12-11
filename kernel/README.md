@@ -22,5 +22,5 @@ python3 kernel/mkboot.py --stock boot_b_orig.img --kernel Image -o boot_b_new.im
 它会自动把 vbmeta 抬到内核之后，避免内核 >17.3 MB 时压掉 vbmeta 导致 LK 不启动内核。
 
 ## 参考
-- `docs/NOTES_bootloop_rootcause.md` — vbmeta 覆盖 / 符号 CRC 两个坑
-- `docs/bringup-notes.md` — 上游打通过程
+- `docs/NOTES_bootloop_rootcause.md.enc` — vbmeta 覆盖 / 符号 CRC 两个坑
+- `docs/bringup-notes.md.enc` — 上游打通过程
