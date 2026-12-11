@@ -51,10 +51,33 @@ echo "== 编 daliprobe.ko =="
 rm -rf /tmp/kmod && mkdir -p /tmp/kmod
 cp "$SRC/daliprobe.c" /tmp/kmod/
 printf 'obj-m += daliprobe.o\n' > /tmp/kmod/Makefile
-$MK M=/tmp/kmod KBUILD_MODPOST_WARN=1 modules > /tmp/mod.log 2>&1 || {
-  echo "::error::modules 失败"; tail -40 /tmp/mod.log; ls -la /tmp/kmod/; exit 1; }
+set +e
+$MK M=/tmp/kmod KBUILD_MODPOST_WARN=1 modules > /tmp/mod.log 2>&1
+MOD_RC=$?
+set -e
+tail -12 /tmp/mod.log
+
+# 这棵树在 O= 外部模块模式下 .ko 目标规则不生效（.o/.mod/.mod.c 都生成了，
+# 报 "No rule to make target .../daliprobe.ko"）。此时手动补 .mod.o + ld.lld。
+if [ ! -f /tmp/kmod/daliprobe.ko ]; then
+  echo "== fallback: modules 未产出 .ko，尝试显式目标 =="
+  set +e
+  $MK M=/tmp/kmod /tmp/kmod/daliprobe.mod.o >> /tmp/mod.log 2>&1
+  $MK M=/tmp/kmod /tmp/kmod/daliprobe.ko >> /tmp/mod.log 2>&1
+  set -e
+fi
+
+if [ ! -f /tmp/kmod/daliprobe.ko ] && [ -f /tmp/kmod/daliprobe.o ] && [ -f /tmp/kmod/daliprobe.mod.o ]; then
+  echo "== fallback: 手动 ld.lld -r =="
+  LDS=$W/scripts/module.lds
+  [ -f "$LDS" ] || LDS=$K/common/scripts/module.lds
+  echo "lds: $LDS"
+  ld.lld -r --build-id=sha1 -T "$LDS" \
+    -o /tmp/kmod/daliprobe.ko /tmp/kmod/daliprobe.o /tmp/kmod/daliprobe.mod.o
+fi
+
 ls -la /tmp/kmod/
-ls -l /tmp/kmod/daliprobe.ko || { echo "::error::daliprobe.ko 未生成"; tail -20 /tmp/mod.log; exit 1; }
+ls -l /tmp/kmod/daliprobe.ko || { echo "::error::daliprobe.ko 未生成 (mod rc=$MOD_RC)"; tail -40 /tmp/mod.log; exit 1; }
 
 echo "== vermagic =="
 python3 - /tmp/kmod/daliprobe.ko <<'PY'
