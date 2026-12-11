@@ -42,7 +42,7 @@ if mod_obj not in new or mod_c not in new:
     sys.exit(f"patch cmd failed:\n{new}")
 
 print("== CC [M] " + mod_obj)
-r = subprocess.run(new, shell=True, cwd=WORK)
+r = subprocess.run(new, shell=True, cwd=OBJ)
 if r.returncode != 0:
     sys.exit(f"compile .mod.o failed rc={r.returncode}")
 
@@ -53,6 +53,6 @@ if not os.path.isfile(lds):
 print("== LLD " + ko)
 r = subprocess.run(
     ["ld.lld", "-r", "--build-id=sha1", "-T", lds, "-o", ko, obj, mod_obj],
-    cwd=WORK,
+    cwd=OBJ,
 )
 sys.exit(r.returncode)
