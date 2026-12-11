@@ -385,6 +385,17 @@ jobs:
           if [ "$MB" -gt 0 ] && [ "$MB" -lt 9000 ]; then echo "save=yes" >> $GITHUB_OUTPUT
           else echo "save=no" >> $GITHUB_OUTPUT; fi
 
+      # 缓存 key 必须带 run_id(同 key 不能覆盖), 所以每轮都会新增一份 1.1 GB;
+      # 存之前把同前缀的旧条目删掉, 否则几轮就撑爆 10 GB 配额把源树缓存挤掉。
+      - name: Purge old kleaf cache
+        if: steps.csz.outputs.save == 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --paginate "repos/${{ github.repository }}/actions/caches?per_page=100" \
+            --jq '.actions_caches[] | select(.key|startswith("kleaflocal-v1")) | .id' \
+            | xargs -r -n1 gh api -X DELETE "repos/${{ github.repository }}/actions/caches/{}" || true
+
       - name: Save kleaf local cache
         if: steps.csz.outputs.save == 'yes'
         uses: actions/cache/save@v4
