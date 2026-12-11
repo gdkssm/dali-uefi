@@ -323,15 +323,23 @@ jobs:
           grep -n 'mtk_compat' drivers/android/Makefile drivers/android/vendor_hooks.c
           wc -l include/trace/hooks/mtk_compat.h drivers/android/mtk_compat.c
 
-      # ── 5.5 bazel disk cache (Kleaf 不走 ccache, 只能靠 bazel 自己的 action cache) ──
-      - name: Bazel disk cache
-        uses: actions/cache@v4
+      # ── 5.5 Kleaf 增量缓存 ──
+      #   --disk_cache 对 Kleaf 无效: 日志 "333 processes: 42 disk cache hit,
+      #   284 internal, 5 linux-sandbox" —— 整个内核编译是**一个** sandbox action,
+      #   disk cache 只能整包命中, 输入差一个字节就全废, 关键路径依旧 1100s。
+      #   真正省时间的是 --config=local: OUT_DIR 留在 workspace, 关 sandbox, 下次
+      #   只重编改动过的 .c。代价是要把 bazel 状态一起跨 run 带走 (~/k/out、
+      #   ~/k/bazel-out、~/.cache/bazel)。
+      - name: Restore kleaf local cache
+        id: kleafc
+        uses: actions/cache/restore@v4
         with:
-          path: ~/.cache/bazel-disk
-          key: bazeldisk-${{ hashFiles('.github/workflows/build-kernel.yml', '.github/scripts/mtk_compat/**') }}-${{ github.run_id }}
-          restore-keys: |
-            bazeldisk-${{ hashFiles('.github/workflows/build-kernel.yml', '.github/scripts/mtk_compat/**') }}-
-            bazeldisk-
+          path: |
+            ~/k/out
+            ~/k/bazel-out
+            ~/.cache/bazel
+          key: kleaflocal-v1-${{ github.run_id }}
+          restore-keys: kleaflocal-v1-
 
       # ── 6. 编译 ──
       - name: Build kernel
@@ -350,8 +358,42 @@ jobs:
           # —— bazel sandbox 只透传声明的环境变量, 且 Kleaf 硬编码 SOURCE_DATE_EPOCH=0。
           # 编译日期在打包阶段直接在产物里等长改写 (见 fix_vermagic.py)。
           echo "build opts: $OPT"
+          # 先探测 --config=local 是否存在(analysis-only, 20s)。Kleaf 版本不带
+          # local 配置时回退 fast, 免得白跑一轮编译。
+          CFG=--config=local
+          if ! tools/bazel build $CFG $OPT --nobuild //common:kernel_aarch64 \
+                > /tmp/nobuild.log 2>&1; then
+            if grep -qi "config value 'local'" /tmp/nobuild.log; then
+              echo "::warning::Kleaf 无 --config=local, 回退 --config=fast"
+              CFG=--config=fast
+            else
+              tail -5 /tmp/nobuild.log
+            fi
+          fi
+          echo "build config: $CFG"
           # 只跑一次：//common:kernel_aarch64 已包含 Image 与 Module.symvers
-          tools/bazel build --config=fast $OPT --disk_cache=$HOME/.cache/bazel-disk //common:kernel_aarch64
+          tools/bazel build $CFG $OPT //common:kernel_aarch64
+
+      # ── 6.1 存增量缓存 (超 9GB 就不存, GitHub 单仓上限 10GB) ──
+      - name: Report kleaf cache size
+        id: csz
+        run: |
+          du -sm $HOME/k/out $HOME/k/bazel-out $HOME/.cache/bazel 2>/dev/null || true
+          MB=$(du -sm $HOME/k/out $HOME/k/bazel-out $HOME/.cache/bazel 2>/dev/null \
+               | awk '{s+=$1} END {print s+0}')
+          echo "cache total: ${MB} MB"
+          if [ "$MB" -gt 0 ] && [ "$MB" -lt 9000 ]; then echo "save=yes" >> $GITHUB_OUTPUT
+          else echo "save=no" >> $GITHUB_OUTPUT; fi
+
+      - name: Save kleaf local cache
+        if: steps.csz.outputs.save == 'yes'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/k/out
+            ~/k/bazel-out
+            ~/.cache/bazel
+          key: kleaflocal-v1-${{ github.run_id }}
 
       # ── 6.2 校验: 兼容符号是否真编进内核并导出 ──
       #   以 x86 主机上的 vmlinux ELF 为准 (System.map 在 Kleaf 下可能不含
