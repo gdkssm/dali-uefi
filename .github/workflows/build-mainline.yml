@@ -4,6 +4,10 @@ run-name: mainline ${{ inputs.dtb }} ${{ inputs.initramfs }}
 on:
   workflow_dispatch:
     inputs:
+      kbranch:
+        description: 'mainline-mt6991 分支'
+        required: false
+        default: 'linux-7.3'
       dtb:
         description: 'dts basename under arch/arm64/boot/dts/mediatek'
         required: true
@@ -74,7 +78,7 @@ jobs:
           sudo apt-get install -y -qq clang lld llvm bc bison flex libelf-dev libssl-dev cpio rsync ccache
 
           for i in 1 2 3; do
-            git clone --depth 1 -b linux-7.3 https://github.com/liudaoziwa/mainline-mt6991.git src && break
+            git clone --depth 1 -b ${{ inputs.kbranch }} https://github.com/liudaoziwa/mainline-mt6991.git src && break
             sleep 10
           done
           find src -name '*.sh' -exec chmod +x {} +
