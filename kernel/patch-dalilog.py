@@ -194,29 +194,41 @@ def patch_main(kdir):
     open(p, "w").write(s)
 
 
+WAIT_STMTS = ("cpu_relax();", "wfe();", "wfet(end);")
+
+
 def patch_delay(kdir):
     p = os.path.join(kdir, "arch/arm64/lib/delay.c")
     s = open(p).read()
     if "dali_hook_delay" in s:
         print("delay.c already patched")
         return
-    m = re.search(r"^(void __delay\(unsigned long cycles\)\n\{\n)", s, re.M)
+    m = re.search(r"^void __delay\(unsigned long cycles\)\n\{\n", s, re.M)
     if not m:
-        print("!! __delay anchor missing")
+        print("!! __delay anchor missing; head:")
+        print(s[:1500])
         return
-    s = s[: m.end()] + '\textern void dali_hook_delay(unsigned long);\n' + s[m.end():]
-    m2 = re.search(r"([ \t]*)while \(\(get_cycles\(\) - start\) < cycles\)\n([ \t]*)cpu_relax\(\);", s)
-    if not m2:
-        print("!! __delay loop anchor missing")
-        return
-    ind = m2.group(2)
-    rep = ("%swhile ((get_cycles() - start) < cycles) {\n"
-           "%s\tdali_hook_delay(__builtin_return_address(0));\n"
-           "%s\tcpu_relax();\n"
-           "%s}") % (m2.group(1), ind, ind, m2.group(1))
-    s = s[: m2.start()] + rep + s[m2.end():]
+    s = s[:m.end()] + "\textern void dali_hook_delay(unsigned long);\n" + s[m.end():]
+
+    # while (<cond>) <stmt>;  ->  while (<cond>) { hook; <stmt>; }
+    n = [0]
+
+    def repl(mm):
+        ind, cond, stmt = mm.group(1), mm.group(2), mm.group(3)
+        n[0] += 1
+        return ("%swhile (%s) {\n%sdali_hook_delay(__builtin_return_address(0));\n"
+                "%s%s\n%s}") % (ind, cond, ind + "\t", ind + "\t", stmt, ind)
+
+    pat = r"([ \t]*)while \((.*? < cycles)\)\n[ \t]*(cpu_relax\(\);|wfe\(\);|wfet\(end\);)"
+    s, k = re.subn(pat, repl, s)
+
+    m3 = re.search(r"inline void __const_udelay\(unsigned long xloops\)\n\{\n", s)
+    if m3:
+        s = s[:m3.end()] + "\tdali_hook_delay(__builtin_return_address(0));\n" + s[m3.end():]
+    else:
+        print("!! __const_udelay anchor missing")
     open(p, "w").write(s)
-    print("  patched: delay.c")
+    print("  patched: delay.c loops=%d const_udelay=%s" % (k, bool(m3)))
 
 
 def add_file(kdir):
