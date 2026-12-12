@@ -37,6 +37,18 @@ on:
         type: choice
         options: ["base", "lse", "nobti", "lse_nobti", "pseudo_nmi",
                   "skip_finalise", "skip_bootmode", "skip_inittask", "skip_all3"]
+      efi:
+        description: 'EFI stub（d 系列 UEFI payload 链路必需）+ simpledrm/fbcon 屏幕输出'
+        required: false
+        default: "off"
+        type: choice
+        options: ["on", "off"]
+      patches:
+        description: 'p 系列打点补丁（d 系列干净内核设 off）'
+        required: false
+        default: "on"
+        type: choice
+        options: ["on", "off"]
       marks4:
         description: '面包屑 v4（__enable_mmu 内部打点）'
         required: false
@@ -102,6 +114,7 @@ jobs:
           MMUTEST: ${{ inputs.mmutest }}
           SCATTER: ${{ inputs.scatter }}
           FAULTVEC: ${{ inputs.faultvec }}
+          PATCHES: ${{ inputs.patches }}
         run: |
           cd src
           if [ "${TUNE:-off}" != off ]; then python3 "$GITHUB_WORKSPACE/ours/kernel/patch-skip.py"; fi
@@ -113,6 +126,8 @@ jobs:
             n=$1; shift
             if out=$("$@" 2>&1); then echo "  ok   $n"; else echo "  FAIL $n: $(echo "$out" | head -2)"; rc=1; fi
           }
+          # d 系列走 UEFI payload：诚哥要的是能真启动的干净内核，p 系列打点全部跳过
+          if [ "${PATCHES:-on}" = on ]; then
           run marks4     python3 "$P/patch-marks4.py"
           if [ "$SCATTER" = on ]; then run scatter python3 "$P/patch-scatter.py"; fi
           # 注意：scatter 的 Q1 需要两遍汇编回填表地址，见 patch-scatter.sh（在 build 阶段执行）
@@ -158,6 +173,9 @@ jobs:
           test "$(grep -c 'DALI_LADDER2' arch/arm64/kernel/setup.c)" -ge 2 || { echo "LADDER2 missing"; exit 1; }
           # delay.c 打点自检：p309 曾因锚点不匹配静默零调用点
           test "$(grep -c 'dali_hook_delay' arch/arm64/lib/delay.c)" -ge 4 || { echo "delay.c hook missing ($(grep -c 'dali_hook_delay' arch/arm64/lib/delay.c) sites)"; exit 1; }
+          else
+            echo "本轮跳过 p 系列打点补丁（PATCHES=off，d 系列干净内核）"
+          fi
 
           # LK 的 cmdline 带 initcall_blacklist=ufshcd_core_init，按名字匹配，
           # 改个名就能绕过（厂商内核时代已证实）。UFS 是主线能起来的关键。
@@ -251,6 +269,25 @@ jobs:
           echo "CONFIG_DEBUG_INFO_BTF_MODULES=y" >> /tmp/frag.config
           if [ "${{ inputs.nokaslr }}" = "on" ]; then
             echo "# CONFIG_RANDOMIZE_BASE is not set" >> /tmp/frag.config
+          fi
+          # --- d 系列：UEFI payload 链路 ---
+          # UniXNU 的 linux 条目就是 LoadImage/StartImage，内核必须是带 PE 头的 EFI stub；
+          # 屏幕输出靠 EFI stub 传下来的 framebuffer + simpledrm + fbcon。没有 UART，
+          # 这是唯一能"开局就看见内核"的通道。
+          if [ "${{ inputs.efi }}" = "on" ]; then
+            echo "CONFIG_EFI=y" >> /tmp/frag.config
+            echo "CONFIG_EFI_STUB=y" >> /tmp/frag.config
+            echo "CONFIG_EFI_ARMSTUB_DTB_LOADER=y" >> /tmp/frag.config
+            echo "CONFIG_DRM=y" >> /tmp/frag.config
+            echo "CONFIG_DRM_SIMPLEDRM=y" >> /tmp/frag.config
+            echo "CONFIG_FB=y" >> /tmp/frag.config
+            echo "CONFIG_VT=y" >> /tmp/frag.config
+            echo "CONFIG_VT_CONSOLE=y" >> /tmp/frag.config
+            echo "CONFIG_FRAMEBUFFER_CONSOLE=y" >> /tmp/frag.config
+            echo "CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y" >> /tmp/frag.config
+            echo "CONFIG_BOOTPARAM_FRAMEBUFFER_CONSOLE=y" >> /tmp/frag.config
+            echo "CONFIG_FONT_8x16=y" >> /tmp/frag.config
+            echo "CONFIG_EFI_RUNTIME_WRAPPERS=y" >> /tmp/frag.config
           fi
           if [ "${{ inputs.initramfs }}" = "on" ]; then
             echo "CONFIG_INITRAMFS_SOURCE=\"/tmp/initramfs.cpio.gz\"" >> /tmp/frag.config
