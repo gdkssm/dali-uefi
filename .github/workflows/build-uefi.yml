@@ -134,6 +134,9 @@ jobs:
           IMG=$(find /tmp/kdl -type f -name Image | head -1)
           test -s "$IMG" || { echo "artifact 里没有 Image：" ; find /tmp/kdl -type f | head; exit 1; }
           cp "$IMG" /tmp/Image-d1
+          DTB=$(find /tmp/kdl -type f -name '*.dtb' | head -1)
+          if [ -n "$DTB" ]; then cp "$DTB" /tmp/dali.dtb; ls -l /tmp/dali.dtb; \
+            head -c 4 /tmp/dali.dtb | od -An -tx1; else echo "警告：artifact 里没有 .dtb（unixnu_d1.toml 需要 dali.dtb）"; fi
           ls -l /tmp/Image-d1
           head -c 64 /tmp/Image-d1 | od -An -c | head -3
 
@@ -153,9 +156,12 @@ jobs:
           if [ "${{ inputs.payload }}" = "linux" ]; then
             KIMG=/tmp/Image-d1
             test -s "$KIMG" || { echo "内核 Image 缺失（payload=linux 需要 kernel_run）"; exit 1; }
+            DTB_ARG=""
+            if [ -s /tmp/dali.dtb ]; then DTB_ARG=/tmp/dali.dtb; fi
             python3 "$GITHUB_WORKSPACE/src/uefi/make_payload_d.py" \
               --config "$GITHUB_WORKSPACE/src/uefi/unixnu_d1.toml" \
               --kernel "$KIMG" \
+              --dtb "${DTB_ARG:-}" \
               --efi-dir "$PWD/out/package/Build/Out/AARCH64-DEBUG" \
               --size-mib 28 \
               --output "$PWD/out/payload.img" > /tmp/pl.log 2>&1 || { tail -40 /tmp/pl.log; exit 1; }
@@ -220,6 +226,7 @@ jobs:
           path: |
             uefi/out/UniXNU-dali-uefi-boot.img
             uefi/out/Image
+            uefi/out/payload.img
             uefi/Mu-dali*
             uefi/Build/daliPkg/DEBUG_CLANGPDB/FV/*.fd*
             uefi/Build/daliPkg/DEBUG_CLANGPDB/*.map

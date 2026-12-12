@@ -31,6 +31,7 @@ def main():
     ap.add_argument('--config', required=True, help='unixnu.toml')
     ap.add_argument('--kernel', default='', help='Linux Image（可省略，纯 EFI payload 卷）')
     ap.add_argument('--efi-dir', default='', help='从该目录收集 *.efi 放进 Payloads/')
+    ap.add_argument('--dtb', default='', help='设备树，放进 EFI/UniXNU/dali.dtb（配合 toml dtb="dali.dtb"）')
     ap.add_argument('--size-mib', type=int, default=32)
     ap.add_argument('--label', default='DALIUEFI')
     ap.add_argument('--output', required=True)
@@ -45,6 +46,10 @@ def main():
         for f in sorted(os.listdir(a.efi_dir)):
             if f.lower().endswith('.efi'):
                 shutil.copy(os.path.join(a.efi_dir, f), os.path.join(stage, 'Payloads', f))
+
+    if a.dtb:
+        shutil.copy(a.dtb, os.path.join(stage, 'EFI', 'UniXNU', 'dali.dtb'))
+        print('dtb %d bytes -> /EFI/UniXNU/dali.dtb' % os.path.getsize(a.dtb))
 
     if a.kernel:
         dst = os.path.join(stage, 'Payloads', 'Image')

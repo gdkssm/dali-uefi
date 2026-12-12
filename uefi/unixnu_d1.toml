@@ -17,7 +17,7 @@ id = "linux"
 title = "Mainline Linux 7.3 (EFI stub)"
 type = "linux"
 path = "Payloads/Image"
-dtb = "firmware"
+dtb = "dali.dtb"
 args = "console=tty0 earlycon loglevel=8 ignore_loglevel nokaslr ramoops.mem_address=0xaec00000 ramoops.mem_size=0x410000 ramoops.console_size=0x200000 ramoops.record_size=0x100000 ramoops.pmsg_size=0x10000"
 
 [[entry]]

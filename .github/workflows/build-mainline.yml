@@ -374,4 +374,5 @@ jobs:
           name: mainline-Image-${{ inputs.dtb }}-${{ inputs.initramfs }}
           path: |
             src/arch/arm64/boot/Image
+            src/arch/arm64/boot/dts/mediatek/mt6991-xiaomi-dali.dtb
           if-no-files-found: error
