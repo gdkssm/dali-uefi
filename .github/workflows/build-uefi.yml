@@ -101,6 +101,28 @@ jobs:
             uefi-build-${{ inputs.uefi_commit }}-
             uefi-build-
 
+      # 3.5) payload 必须先出：dali.dsc 把 out/payload.img 当二进制 blob 引用，
+      #      build-dali.sh 的真实流程 = UniXNU package -> DarwinBoot -> make_payload -> build_uefi
+      - name: build UniXNU payload (package + DarwinBoot + make_payload)
+        run: |
+          set -euo pipefail
+          cd uefi
+          mkdir -p out/logs
+          git -C ../UniXNU submodule update --init --depth 1 -- drivers/DarwinBoot > /tmp/db.log 2>&1 || { tail -20 /tmp/db.log; exit 1; }
+          test -d ../UniXNU/drivers/DarwinBoot/drivers || ls ../UniXNU/drivers/DarwinBoot
+          UNIXNU_EDK2="$PWD/Mu_Basecore" UNIXNU_BUILD_DIR="$PWD/out/package" \
+            bash ../UniXNU/package/build.sh -b DEBUG -t CLANGPDB > out/logs/package.log 2>&1 || { tail -60 out/logs/package.log; exit 1; }
+          echo '--- DarwinBoot'
+          UNIXNU_EDK2="$PWD/Mu_Basecore" TARGET=DEBUG \
+            bash ../UniXNU/scripts/build-darwinboot.sh > out/logs/darwinboot.log 2>&1 || { tail -40 out/logs/darwinboot.log; exit 1; }
+          echo '--- make_payload'
+          python3 tools/make_payload.py \
+            --config ../UniXNU-Dali/package/unixnu-uefi-test.toml \
+            --efi-dir "$PWD/out/package/Build/Out/AARCH64-DEBUG" \
+            --output "$PWD/out/payload.img" \
+            --watchdog-timeout-seconds 31 --auto-fastboot > /tmp/pl.log 2>&1 || { tail -40 /tmp/pl.log; exit 1; }
+          ls -l out/payload.img
+
       - name: build dali FV + boot image (DEBUG_CLANGPDB)
         run: |
           set -euo pipefail
@@ -108,7 +130,12 @@ jobs:
           export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu-
           export WORKSPACE="$PWD"
           export PACKAGES_PATH="$PWD"
-          python3 build_uefi.py -d dali -r DEBUG -c > /tmp/build.log 2>&1 || { tail -80 /tmp/build.log; exit 1; }
+          export DALI_UNIXNU_PACKAGE="$PWD/../UniXNU/package"
+          export DALI_DARWINBOOT_PACKAGE="$PWD/../UniXNU/drivers/DarwinBoot"
+          export DALI_PAYLOAD_IMAGE="$PWD/out/payload.img"
+          export SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
+          test -f out/payload.img || { echo "payload missing"; exit 1; }
+          python3 build_uefi.py -d dali -r DEBUG > /tmp/build.log 2>&1 || { tail -80 /tmp/build.log; exit 1; }
           tail -40 /tmp/build.log
           echo '--- artifacts ---'
           ls -l Mu-dali* Build/daliPkg/DEBUG_CLANGPDB/*.fd 2>/dev/null || true
