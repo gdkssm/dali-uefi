@@ -3,13 +3,7 @@
 在 **Redmi K80 Ultra**（代号 `dali`，MT6991，Android 17）上把主线 Linux 跑起来的完整过程：
 自编内核、打包、刷写、卡点定位、以及所有失败的尝试。
 
-仓库是**公开**的，正文说明与脚本开放，**文档已加密**。
-
----
-
-## 文档加密
-
-设计笔记与调试细节均已加密（`*.md.enc`）。
+仓库是**公开**的，正文说明、脚本与技术笔记全部开放。
 
 ---
 
@@ -42,7 +36,7 @@
 - 目前用**与设备同版本（6.6.118）的 GKI 树**编译 `daliprobe.ko` 建立读回通道
   （`ksud insmod` 可用；vermagic 必须与 A 槽一致，故不能用 7.3 树编的模块）。
 
-详细时间线在上面的加密文档里。
+详细时间线见根目录 `notes_*.md` 与 `kernel/docs/`。
 
 ---
 
@@ -54,7 +48,7 @@ kernel/          内核侧：上游 patch 脚本、dts、initramfs、boot.img �
   mkboot.py      MTK boot.img 打包（gzip 内核 + ramdisk）
   mk_initboot.py init_boot 打包
   initramfs/     最小 init 与 busybox rootfs
-  docs/          加密技术笔记
+  docs/          技术笔记
 bootshim/        aarch64 裸机 BootShim（EL1 接手 → 搬内核 → 跳转）
 kmod/            daliprobe：ioremap 读物理内存的探针模块源码
 images/         分区镜像存档（xz 压缩，附 MD5SUMS）

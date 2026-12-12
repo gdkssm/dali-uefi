@@ -19,7 +19,7 @@
 - **vbmeta 会被内核压掉**：内核 >17.3 MB 时越界覆盖 vbmeta，LK 就不启动内核。
   `mkboot.py` 会自动把 vbmeta 抬到内核之后。
 - 7.3 的 config **只能**由 workflow 里的 `echo` 生成修改，
-  `rmx6688.fragment` 不生效（早期踩过，见加密文档）。
+  `rmx6688.fragment` 不生效（早期踩过，见 `docs/NOTES_config_diff.md`）。
 - 编译日期在打包阶段等长改写（`build-kernel.yml` 里的 `fix_vermagic.py`），
   因为 Kleaf 硬编码 `SOURCE_DATE_EPOCH=0`。
 
@@ -35,12 +35,12 @@
 | `patch-ladder2.py` | 阶梯式内存写入探针 |
 | `dts/` | 设备树 |
 | `initramfs/` | busybox rootfs（`init` 为静态编译入口） |
-| `docs/` | 技术笔记（已加密） |
+| `docs/` | 技术笔记 |
 
 ## 参考
 
-- `docs/bringup-notes.md.enc` — 上游打通过程
-- `docs/NOTES_bootloop_rootcause.md.enc` — vbmeta 覆盖 / 符号 CRC
-- `docs/NOTES_config_diff.md.enc` — config 差异
-- `docs/NOTES_cyberkernel_diff.md.enc` — 与第三方内核的对比
-- `docs/NOTES_flash_risks.md.enc` — 刷机风险
+- `docs/bringup-notes.md` — 上游打通过程
+- `docs/NOTES_bootloop_rootcause.md` — vbmeta 覆盖 / 符号 CRC
+- `docs/NOTES_config_diff.md` — config 差异
+- `docs/NOTES_cyberkernel_diff.md` — 与第三方内核的对比
+- `docs/NOTES_flash_risks.md` — 刷机风险
