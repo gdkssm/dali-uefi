@@ -5,6 +5,9 @@ on:
       uefi_commit:
         description: 'UEFI-Dali commit (board.toml pin)'
         default: '7fd1759281f285050c860ac996f385a8150a3cf1'
+      unixnu_commit:
+        description: 'UniXNU commit (board.toml pin)'
+        default: 'eeb1a1f24cd0f2133b45eb831cfbac1e0091edc7'
 
 jobs:
   uefi:
@@ -16,18 +19,26 @@ jobs:
         id: src
         uses: actions/cache/restore@v4
         with:
-          path: uefi
-          key: uefi-src-${{ inputs.uefi_commit }}-v1
+          path: |
+            uefi
+            UniXNU
+            UniXNU-Dali
+          key: uefi-src-${{ inputs.uefi_commit }}-${{ inputs.unixnu_commit }}-v2
 
       - name: fetch pinned sources
         if: steps.src.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           git clone https://github.com/localhosts-A/UEFI-Dali uefi
-          cd uefi
-          git fetch origin '${{ inputs.uefi_commit }}'
-          git checkout '${{ inputs.uefi_commit }}'
-          git submodule update --init --recursive
+          git -C uefi fetch origin '${{ inputs.uefi_commit }}'
+          git -C uefi checkout '${{ inputs.uefi_commit }}'
+          git -C uefi submodule update --init --recursive
+          # build_uefi.py 要求 UniXNU 是 uefi 的同级目录（package/ + drivers/DarwinBoot）
+          git clone https://github.com/localhosts-A/UniXNU UniXNU
+          git -C UniXNU fetch origin '${{ inputs.unixnu_commit }}'
+          git -C UniXNU checkout '${{ inputs.unixnu_commit }}'
+          git -C UniXNU submodule update --init --recursive
+          git clone https://github.com/localhosts-A/UniXNU-Dali UniXNU-Dali
 
       - name: verify sources
         run: |
@@ -37,13 +48,17 @@ jobs:
           test "$(git rev-parse HEAD)" = '${{ inputs.uefi_commit }}' || { echo "HEAD mismatch"; exit 1; }
           git submodule status --recursive | head -20
           ls BootShim build_uefi.py Resources/Configs/dali.toml >/dev/null
+          test -d ../UniXNU/package && test -d ../UniXNU/drivers/DarwinBoot || { echo "UniXNU layout missing"; exit 1; }
 
       - name: save source cache
         if: steps.src.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: uefi
-          key: uefi-src-${{ inputs.uefi_commit }}-v1
+          path: |
+            uefi
+            UniXNU
+            UniXNU-Dali
+          key: uefi-src-${{ inputs.uefi_commit }}-${{ inputs.unixnu_commit }}-v2
 
       # 2) pip / stuart 工具链缓存：Mu_Basecore 的 pip 依赖装一次够
       - name: cache pip+stuart
