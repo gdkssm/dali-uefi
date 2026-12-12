@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """p227：早期阶梯标记（MMU 关，物理地址直写）。
 
-写点：0x8BC20000 起、步长 0x20000、共 15 个副本（0x8bc20000~0x8bdc0000，
-在 console 区 0xaec00000 之外、且已用 DEADBEEF 验证跨重启保留），
+写点：0xAEC31000 起、步长 0x1000、共 14 个副本（0xaec31000~0xaec3e000，
+ramoops 保留区高位：避开 2MB console 环(<0xaec20000, DBGC 覆盖) 与 build-id(0xaec3ff00)，
+与唯一验证过跨启动幸存的 breadcrumb 0xaec20800 同区），
 每个副本 8 字节：magic 'ALDS' + step(4B)。搜 hex 414c4453，紧跟 4 字节即最大 step。
-另在 0x8BC00000 写单点 magic 'ALDE'（primary_entry 第一条指令之前），
+另在 0xAEC30000 写单点 magic 'ALDE'（primary_entry 第一条指令之前），
 只证明"跳进 primary_entry 了"，不会被任何阶梯副本覆盖。
 
 步骤：
@@ -21,15 +22,15 @@ import sys
 
 BODY = (
     "\t/* DALI STEPMARK %d */\n"
-    "\tmovz\tx9, #0x0\n"
-    "\tmovk\tx9, #0x8bc2, lsl #16\n"
+    "\tmovz\tx9, #0x1000\n"
+    "\tmovk\tx9, #0xaec3, lsl #16\n"
     "\tmovz\tw11, #0x4c41\n"
     "\tmovk\tw11, #0x5344, lsl #16\n"
     "\tmov\tw13, #%d\n"
-    "\tmov\tx12, #15\n"
+    "\tmov\tx12, #14\n"
     "%d:\tstr\tw11, [x9]\n"
     "\tstr\tw13, [x9, #4]\n"
-    "\tadd\tx9, x9, #0x20000\n"
+    "\tadd\tx9, x9, #0x1000\n"
     "\tsubs\tx12, x12, #1\n"
     "\tb.ne\t%db\n"
 )
@@ -38,7 +39,7 @@ BODY = (
 ENTRY = (
     "\t/* DALI ENTRY */\n"
     "\tmovz\tx9, #0x0\n"
-    "\tmovk\tx9, #0x8bc0, lsl #16\n"
+    "\tmovk\tx9, #0xaec3, lsl #16\n"
     "\tmovz\tw11, #0x4c41\n"
     "\tmovk\tw11, #0x4544, lsl #16\n"
     "\tstr\tw11, [x9]\n"

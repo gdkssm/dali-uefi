@@ -61,10 +61,12 @@ struct target {
 
 /* 写模式往这三处都打标记，只要有一处活下来就够；读模式只 dump 前两处 */
 static const struct target targets[] = {
-	{ 0x8bc00000UL, "/data/local/tmp/probe_8bc.bin"  },
-	{ 0x8bc80000UL, "/data/local/tmp/probe_8bc8.bin" },
-	{ 0xaec00000UL, "/data/local/tmp/probe_aec.bin"  },
-	{ 0xaec01000UL, "/data/local/tmp/probe_aec1.bin" },
+	{ 0x8bc00000UL, "/data/local/tmp/probe_8bc.bin"   },
+	{ 0x8bc80000UL, "/data/local/tmp/probe_8bc8.bin"  },
+	{ 0xaec00000UL, "/data/local/tmp/probe_aec.bin"   },
+	{ 0xaec01000UL, "/data/local/tmp/probe_aec1.bin"  },
+	{ 0xaec20800UL, "/data/local/tmp/probe_aec20.bin" },
+	{ 0xaec30000UL, "/data/local/tmp/probe_aec30.bin" },
 };
 
 struct kfn {
