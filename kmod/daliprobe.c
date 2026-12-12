@@ -376,8 +376,8 @@ static int __init daliprobe_init(void)
 	struct kfn k;
 	int i, ret = 0;
 
-	if (!p_ioremap_prot || !p_iounmap || !p_filp_open ||
-	    !p_filp_close || !p_kernel_write || !p_cfkn) {
+	if (!p_filp_open || !p_filp_close || !p_kernel_write || !p_cfkn ||
+	    (!p_page_offset && !p_ioremap_prot)) {
 		pr_err("daliprobe: 缺少符号地址参数，请从 /proc/kallsyms 取值后"
 		       "用 p_xxx=0x... 传入\n");
 		return -EINVAL;
