@@ -85,6 +85,10 @@ jobs:
         run: |
           set -euo pipefail
           cd uefi
+          # make_payload.py 要 mformat/mcopy，setup_env.sh 不装
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mtools dosfstools fdisk > /dev/null
+          which mformat mcopy
           CI_BUILD=true bash setup_env.sh -p apt > /tmp/setup.log 2>&1 || { tail -40 /tmp/setup.log; exit 1; }
           tail -20 /tmp/setup.log
 
