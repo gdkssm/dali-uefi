@@ -226,6 +226,11 @@ jobs:
           echo "CONFIG_PSTORE=y" >> /tmp/frag.config
           echo "CONFIG_PSTORE_RAM=y" >> /tmp/frag.config
           echo "CONFIG_PSTORE_CONSOLE=y" >> /tmp/frag.config
+          # TOPRGU 看门狗。LK 进内核前就把它 armed（MODE=0x4D, LENGTH=0xFFE0），
+          # 上游 mt6991.dtsi 里 watchdog@1c010000 节点默认 enabled，但驱动没编
+          # → 没人喂 → 每趟固定在 33.5 s 被复位，和内核跑到哪一步无关。
+          echo "CONFIG_WATCHDOG=y" >> /tmp/frag.config
+          echo "CONFIG_MEDIATEK_WATCHDOG=y" >> /tmp/frag.config
           echo "# CONFIG_RELOCATABLE is not set" >> /tmp/frag.config
           echo "# CONFIG_RANDOMIZE_BASE is not set" >> /tmp/frag.config
           echo "CONFIG_DEBUG_INFO_BTF=y" >> /tmp/frag.config
