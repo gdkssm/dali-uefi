@@ -57,7 +57,7 @@ static ulong p_scan_start;
 static ulong p_scan_len;
 module_param(p_scan_start, ulong, 0444);
 module_param(p_scan_len,   ulong, 0444);
-#define SCAN_CHUNK  0x100000UL
+#define SCAN_CHUNK  0x10000UL	/* 16KB/窗：一次失败只丢 16KB，不是 1MB */
 #define SCAN_MAXHIT 200
 
 struct target {
@@ -129,7 +129,10 @@ static void scan_range(const struct kfn *k)
 
 		if (n > SCAN_CHUNK)
 			n = SCAN_CHUNK;
-		va = k->map((phys_addr_t)pa, (size_t)n, PAGE_KERNEL);
+		/* 每窗先只读映射+读首字，再决定是否整窗扫。ioremap 只保证
+		 * 映射建立，不保证 pfn 可读（上一次就是 map 成功、首次读才
+		 * 炸 level-3 permission fault 并 ipanic），所以必然要读。 */
+		va = k->map((phys_addr_t)pa, (size_t)n, PAGE_READONLY);
 		if (!va)
 			continue;
 		mapped++;
