@@ -16,6 +16,7 @@
 // 不引用任何内核导出符号，避免 modpost 报 undefined。
 #include <linux/module.h>
 #include <asm/pgtable-types.h>
+#include <asm/pgtable.h>
 #undef PAGE_KERNEL
 #define PAGE_KERNEL ((pgprot_t){ .pgprot = 0x0040000000000703ULL })
 
@@ -191,7 +192,21 @@ static int mark_one(const struct kfn *k, const struct target *t)
 	u32 mk = t->mark ? t->mark : (u32)WR_MAGIC;
 	loff_t pos = 0;
 	char buf[96];
-	int len;
+	int len, r;
+
+	/* 先只读映射，确认这块物理地址在当前内核里可访问；不可访问就不写，
+	 * 避免 secure TZASC 保护的块在写时直接 oops */
+	{
+		volatile u32 probe;
+
+		va = k->map((phys_addr_t)t->pa, sz, PAGE_READONLY);
+		if (!va)
+			return -ENOMEM;
+		probe = *(volatile u32 *)va;
+		k->unmap(va);
+		if ((unsigned long)probe == 0xdeadUL || probe == 0xbadUL)
+			return -EACCES;
+	}
 
 	va = k->map((phys_addr_t)t->pa, sz, PAGE_KERNEL);
 	if (!va)
