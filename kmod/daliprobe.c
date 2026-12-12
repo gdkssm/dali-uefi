@@ -48,6 +48,9 @@ module_param(p_filp_close,    ulong, 0444);
 module_param(p_kernel_write,  ulong, 0444);
 module_param(p_write,         int,   0444);
 module_param(p_target,        int,   0444);
+/* 覆盖目标 size（用于一次性 dump 大块，如 atf-log 2MB） */
+static unsigned long p_size;
+module_param(p_size,          ulong, 0444);
 
 /* 扫描模式：在 [p_scan_start, +p_scan_len) 里找历史魔数，1MB 一窗 */
 static ulong p_scan_start;
@@ -157,7 +160,7 @@ DALI_NOCFI
 static int dump_one(const struct kfn *k, const struct target *t)
 {
 	void *va, *fp;
-	unsigned long sz = t->size ? t->size : PA_SIZE;
+	unsigned long sz = p_size ? p_size : (t->size ? t->size : PA_SIZE);
 	ssize_t n;
 	loff_t pos = 0;
 	char hdr[96];
