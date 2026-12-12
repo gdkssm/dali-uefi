@@ -14,6 +14,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
+      # 0) 本仓库（打包脚本 + boot_v4 header 模板）检出到 src/，避免和 uefi/ 目录冲突
+      - uses: actions/checkout@v4
+        with:
+          path: src
+
       # 1) 源码树缓存：UEFI-Dali + 递归 submodule ~1-2GB，钉住 commit 后完全可复用
       - name: restore source cache
         id: src
@@ -153,6 +158,16 @@ jobs:
           echo '--- artifacts ---'
           ls -l Mu-dali* Build/daliPkg/DEBUG_CLANGPDB/*.fd 2>/dev/null || true
 
+      # 4) 打包成 LK 能加载的 boot v4 镜像：DaliShim + 64MiB FD -> lz4 legacy -> 原厂 header
+      - name: pack dali boot image (boot-v4 + legacy LZ4 + DaliShim)
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq lz4 > /dev/null
+          cd uefi
+          python3 "$GITHUB_WORKSPACE/src/uefi/pack_boot.py" --uefi "$PWD" \
+            --header "$GITHUB_WORKSPACE/src/uefi/boot_v4_header.bin" --out "$PWD/out"
+          ls -l out/UniXNU-dali-uefi-boot.img
+
       - name: save built dirs as a fresh (non-failing) cache
         if: always()
         uses: actions/cache/save@v4
@@ -167,7 +182,9 @@ jobs:
         with:
           name: uefi-dali-${{ github.run_number }}
           path: |
-            uefi/Mu-dali*.img
-            uefi/Build/daliPkg/DEBUG_CLANGPDB/*.fd
+            uefi/out/UniXNU-dali-uefi-boot.img
+            uefi/out/Image
+            uefi/Mu-dali*
+            uefi/Build/daliPkg/DEBUG_CLANGPDB/FV/*.fd*
             uefi/Build/daliPkg/DEBUG_CLANGPDB/*.map
           if-no-files-found: warn
