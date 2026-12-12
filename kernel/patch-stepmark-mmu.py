@@ -35,7 +35,8 @@ BODY = (
     "\tmov\tw13, #%d\n"
     "\tstr\tw13, [x9, #%d]\n"
     "\t/* 镜像副本：p227 验证过能跨复位幸存的 console 区高位 */\n"
-    "\tmovz\tx10, #%d\n"
+    "\tmovz\tw10, #%d\n"
+    "\tlsl\tx10, x10, #12\n"
     "\tmovk\tx10, #0xaec3, lsl #16\n"
     "\tmovz\tw11, #0x4c41\n"
     "\tmovk\tw11, #0x5344, lsl #16\n"
@@ -54,7 +55,7 @@ BODY = (
 
 def asm(step):
     off = 12 + 8 * step
-    return BODY % (step, off, step, off, 0x1000 * step, step, off)
+    return BODY % (step, off, step, off, step, step, off)
 
 
 ANCHORS = [
