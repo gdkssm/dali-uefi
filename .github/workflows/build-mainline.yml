@@ -288,6 +288,8 @@ jobs:
             echo "CONFIG_BOOTPARAM_FRAMEBUFFER_CONSOLE=y" >> /tmp/frag.config
             echo "CONFIG_FONT_8x16=y" >> /tmp/frag.config
             echo "CONFIG_EFI_RUNTIME_WRAPPERS=y" >> /tmp/frag.config
+            # 屏幕早打：EFI framebuffer earlycon，earlycon=efifb 用它
+            echo "CONFIG_EFI_EARLYCON=y" >> /tmp/frag.config
           fi
           if [ "${{ inputs.initramfs }}" = "on" ]; then
             echo "CONFIG_INITRAMFS_SOURCE=\"/tmp/initramfs.cpio.gz\"" >> /tmp/frag.config
