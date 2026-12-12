@@ -1,0 +1,50 @@
+name: build-uefi-dali
+on:
+  workflow_dispatch:
+    inputs:
+      uefi_commit:
+        description: 'UEFI-Dali commit (board.toml pin)'
+        default: '7fd1759281f285050c860ac996f385a8150a3cf1'
+
+jobs:
+  uefi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: fetch pinned sources
+        run: |
+          set -euo pipefail
+          git clone https://github.com/localhosts-A/UEFI-Dali uefi
+          cd uefi
+          git fetch origin '${{ inputs.uefi_commit }}'
+          git checkout '${{ inputs.uefi_commit }}'
+          git submodule update --init --recursive
+          git log --oneline -1
+          cat .gitmodules | head -20
+
+      - name: install toolchain
+        run: |
+          set -euo pipefail
+          cd uefi
+          CI_BUILD=true bash setup_env.sh -p apt 2>&1 | tail -20
+
+      - name: build dali FV + boot image (DEBUG_CLANGPDB)
+        run: |
+          set -euo pipefail
+          cd uefi
+          export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu-
+          export WORKSPACE="$PWD"
+          export PACKAGES_PATH="$PWD"
+          python3 build_uefi.py -d dali -r DEBUG -c 2>&1 | tail -80
+          echo '--- artifacts ---'
+          ls -l Mu-dali* Build/daliPkg/DEBUG_CLANGPDB/*.fd 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uefi-dali-${{ github.run_number }}
+          path: |
+            uefi/Mu-dali*.img
+            uefi/Build/daliPkg/DEBUG_CLANGPDB/*.fd
+            uefi/Build/daliPkg/DEBUG_CLANGPDB/*.map
+          if-no-files-found: warn
