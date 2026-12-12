@@ -216,7 +216,7 @@ def patch_delay(kdir):
     def repl(mm):
         ind, cond, stmt = mm.group(1), mm.group(2), mm.group(3)
         n[0] += 1
-        return ("%swhile (%s) {\n%sdali_hook_delay(__builtin_return_address(0));\n"
+        return ("%swhile (%s) {\n%sdali_hook_delay((unsigned long)__builtin_return_address(0));\n"
                 "%s%s\n%s}") % (ind, cond, ind + "\t", ind + "\t", stmt, ind)
 
     pat = r"([ \t]*)while \((.*? < cycles)\)\n[ \t]*(cpu_relax\(\);|wfe\(\);|wfet\(end\);)"
@@ -224,7 +224,7 @@ def patch_delay(kdir):
 
     m3 = re.search(r"inline void __const_udelay\(unsigned long xloops\)\n\{\n", s)
     if m3:
-        s = s[:m3.end()] + "\tdali_hook_delay(__builtin_return_address(0));\n" + s[m3.end():]
+        s = s[:m3.end()] + "\tdali_hook_delay((unsigned long)__builtin_return_address(0));\n" + s[m3.end():]
     else:
         print("!! __const_udelay anchor missing")
     open(p, "w").write(s)
