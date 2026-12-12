@@ -35,12 +35,27 @@ BODY = (
     "\tstr\tw11, [x9, #%d]\n"
     "\tmov\tw13, #%d\n"
     "\tstr\tw13, [x9, #%d]\n"
+    "\t/* 镜像副本：p227 验证过能跨复位幸存的 console 区高位 */\n"
+    "\tmovz\tx10, #%d\n"
+    "\tmovk\tx10, #0xaec3, lsl #16\n"
+    "\tmovz\tw11, #0x4c41\n"
+    "\tmovk\tw11, #0x5344, lsl #16\n"
+    "\tstr\tw11, [x10]\n"
+    "\tmov\tw13, #%d\n"
+    "\tstr\tw13, [x10, #4]\n"
+    "\t/* 脏行落 L2/DRAM：RGU 复位不清 cache */\n"
+    "\tdsb\tsy\n"
+    "\tdc\tcivac, x9\n"
+    "\tadd\tx14, x9, #%d\n"
+    "\tdc\tcivac, x14\n"
+    "\tdc\tcivac, x10\n"
+    "\tdsb\tsy\n"
 )
 
 
 def asm(step):
     off = 12 + 8 * step
-    return BODY % (step, off, step, off)
+    return BODY % (step, off, step, off, 0x1000 * step, step, off)
 
 
 # (anchor 文本, step, 'after'|'before')
