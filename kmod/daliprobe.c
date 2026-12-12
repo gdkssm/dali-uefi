@@ -182,7 +182,7 @@ static void scan_range(const struct kfn *k)
 			}
 
 			len = scnprintf(line, sizeof(line),
-					"%s @ %#lx (off +%#lx)%s%u\n",
+					"%s @ %#lx (off +%#x)%s%u\n",
 					tag, pa + i, i,
 					has_idx ? " idx=" : "",
 					has_idx ? idx : 0);
