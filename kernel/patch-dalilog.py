@@ -29,14 +29,19 @@ PROBE_C = r'''
 #define DALI_SIG		0x43474244u	/* "DBGC" */
 #define DALI_HDR		12u
 #define DALI_CAP		0x8000u		/* 32 KiB per zone */
-#define DALI_NZONES		5
+#define DALI_NZONES		2
 #define DALI_RGU		0x1c010000UL
 #define DALI_RGU_SWRST		0x14
 #define DALI_RGU_SWRST_KEY	0x22000000u
 #define DALI_RESET_SECS		15
 
 static const unsigned long dali_pa[DALI_NZONES] = {
-	0xaec00000UL, 0xaec0f000UL, 0xaed00000UL, 0xaef00000UL, 0xaef10000UL,
+	/* zone 顺序按 fs/pstore/ram.c：record(无) -> console -> ftrace(无) -> pmsg
+	 * bootargs: ramoops.mem_address=0xaec00000 mem_size=0x410000
+	 *           console_size=0x200000 pmsg_size=0x200000
+	 * => console=0xaec00000, pmsg=0xaee00000（A 槽 pmsg 仅用 547B，不覆盖尾部）
+	 * 旧表里的 0xaed00000/0xaef00000 全是错址，p312 因此啥也没留下 */
+	0xaee00000UL, 0xaec00000UL,
 };
 static volatile u32 *dali_va[DALI_NZONES];
 static void __iomem *dali_rgu;
