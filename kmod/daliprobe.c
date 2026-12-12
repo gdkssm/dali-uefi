@@ -8,8 +8,7 @@
 // 函数地址一律由 insmod 时传入（KASLR 每次开机都变，写死必炸）：
 //   K=/proc/kallsyms
 //   ksud insmod daliprobe.ko p_write=1 \
-//     p_ioremap=0x$(grep -w ioremap $K | cut -d' ' -f1) \        <-- v6 读路径必需
-//     p_ioremap_prot=0x$(grep -w ioremap_prot $K | cut -d' ' -f1) \  <-- 仅写路径
+//     p_ioremap_prot=0x$(grep -w ioremap_prot $K | cut -d' ' -f1) \  <-- 读/写都必需
 //     p_iounmap=0x$(grep -w iounmap $K | cut -d' ' -f1) \
 //     p_filp_open=0x$(grep -w filp_open $K | cut -d' ' -f1) \
 //     p_filp_close=0x$(grep -w filp_close $K | cut -d' ' -f1) \
@@ -37,7 +36,6 @@ typedef void *(*ioremap_prot_t)(phys_addr_t, size_t, pgprot_t);
  * VA 空间（是用户态地址），cfkn 每次都在 do_page_fault 里返回 -EFAULT，
  * 于是所有 dump 都"不可读"，物理内存路线因此被判死。改用 ioremap 建映射、
  * 再对映射出来的 VA 做 cfkn（保留 fault 安全），才是能读到 reserved 段的做法。 */
-typedef void *(*ioremap_t)(phys_addr_t, size_t);
 typedef void  (*iounmap_t)(const void *);
 typedef void *(*filp_open_t)(const char *, int, umode_t);
 typedef int   (*filp_close_t)(void *, void *);
@@ -48,7 +46,6 @@ typedef ssize_t (*kernel_write_t)(void *, const void *, size_t, loff_t *);
  * 而不是像裸解引用那样直接 oops → ipanic。所有读都必须走它。 */
 typedef int (*cfkn_t)(void *, const void *, size_t);
 
-static unsigned long p_ioremap;
 static unsigned long p_ioremap_prot;
 static unsigned long p_iounmap;
 static unsigned long p_filp_open;
@@ -57,7 +54,6 @@ static unsigned long p_kernel_write;
 static unsigned long p_cfkn;
 static int p_write;
 static int p_target;
-module_param(p_ioremap,      ulong, 0444);
 module_param(p_ioremap_prot, ulong, 0444);
 module_param(p_iounmap,       ulong, 0444);
 module_param(p_filp_open,     ulong, 0444);
@@ -108,8 +104,7 @@ static const struct target targets[] = {
 };
 
 struct kfn {
-	ioremap_t       map;	/* ioremap(pa, sz)：读路径唯一入口 */
-	ioremap_prot_t  map_prot;	/* 仅 mark_one 用（写路径） */
+	ioremap_prot_t  map_prot;	/* 读/写路径唯一映射入口 */
 	iounmap_t       unmap;
 	filp_open_t     open;
 	filp_close_t    close;
@@ -117,7 +112,10 @@ struct kfn {
 	cfkn_t          cfkn;	/* copy_from_kernel_nofault：唯一允许的读手段 */
 };
 
-/* PA -> 内核 VA。PA 未页对齐时返回带偏移的 VA，调用方按原 PA 计算偏移。 */
+/* PA -> 内核 VA。PA 未页对齐时返回带偏移的 VA，调用方按原 PA 计算偏移。
+ * arm64 上 ioremap() 是宏（展开到 __ioremap），kallsyms 里没有该符号，
+ * 所以统一走 ioremap_prot + PAGE_KERNEL（pgprot 由内核头编译进来，
+ * 不要手写 0x0040000000000703 这种常量）。 */
 DALI_NOCFI
 static void *map_pa(const struct kfn *k, unsigned long pa, unsigned long sz)
 {
@@ -125,9 +123,9 @@ static void *map_pa(const struct kfn *k, unsigned long pa, unsigned long sz)
 	unsigned long off  = pa - base;
 	void *va;
 
-	if (!k->map)
+	if (!k->map_prot)
 		return NULL;
-	va = k->map((phys_addr_t)base, sz + off);
+	va = k->map_prot((phys_addr_t)base, sz + off, PAGE_KERNEL);
 	return va ? (void *)((char *)va + off) : NULL;
 }
 
@@ -359,14 +357,13 @@ static int __init daliprobe_init(void)
 	struct kfn k;
 	int i, ret = 0;
 
-	if (!p_ioremap || !p_iounmap || !p_filp_open ||
+	if (!p_ioremap_prot || !p_iounmap || !p_filp_open ||
 	    !p_filp_close || !p_kernel_write || !p_cfkn) {
 		pr_err("daliprobe: 缺少符号地址参数，请从 /proc/kallsyms 取值后"
 		       "用 p_xxx=0x... 传入\n");
 		return -EINVAL;
 	}
 
-	k.map      = (ioremap_t)p_ioremap;
 	k.map_prot = (ioremap_prot_t)p_ioremap_prot;
 	k.unmap  = (iounmap_t)p_iounmap;
 	k.open   = (filp_open_t)p_filp_open;
