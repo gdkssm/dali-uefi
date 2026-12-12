@@ -64,10 +64,15 @@ def main():
         fh.truncate(total)
     run(['mformat', '-i', out, '-v', a.label, '::'])
     run(['mcopy', '-s', '-i', out, os.path.join(stage, 'EFI'), os.path.join(stage, 'Payloads'), '::'])
-    listing = run(['mdir', '-/i', '-a', out, '::'])
-    print(listing.strip())
-    if 'Payloads/Image' not in listing.replace('/', '/'):
-        sys.exit('回读校验失败：卷里没有 Payloads/Image')
+    print(run(['mdir', '-/', '-i', out, '::']).strip())
+    if a.kernel:
+        want = os.path.getsize(os.path.join(stage, 'Payloads', 'Image'))
+        back = os.path.join(stage, '.readback')
+        run(['mcopy', '-i', out, '::/Payloads/Image', back])
+        got = os.path.getsize(back)
+        if got != want:
+            sys.exit('回读校验失败：Payloads/Image %d B != %d B' % (got, want))
+        print('回读 Payloads/Image 一致：%d B' % got)
     print('payload volume %s  %d MiB  used %d B' % (out, a.size_mib, used))
 
 
