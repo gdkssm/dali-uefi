@@ -3,3 +3,6 @@ shim.elf
 *.o
 bootshim/Image
 bootshim/Image.gz
+
+# 允许提交 UEFI 引导镜像
+!images/uefi_boot_*.img
