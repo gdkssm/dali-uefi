@@ -157,7 +157,7 @@ jobs:
               --config "$GITHUB_WORKSPACE/src/uefi/unixnu_d1.toml" \
               --kernel "$KIMG" \
               --efi-dir "$PWD/out/package/Build/Out/AARCH64-DEBUG" \
-              --size-mib 32 \
+              --size-mib 28 \
               --output "$PWD/out/payload.img" > /tmp/pl.log 2>&1 || { tail -40 /tmp/pl.log; exit 1; }
           else
             python3 tools/make_payload.py \
