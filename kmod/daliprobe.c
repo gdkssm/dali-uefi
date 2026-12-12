@@ -78,6 +78,11 @@ static const struct target targets[] = {
 	{ 0x8bc00000UL, "/data/local/tmp/probe_8bc.bin",      0x10000, 0xDEADBEEF, "met"    },
 	{ 0xaec30000UL, "/data/local/tmp/probe_aec30.bin",    0x2000, 0xAEC30001, "pstore" },
 	{ 0xef800000UL, "/data/local/tmp/probe_dfdsoc.bin",   0x2000, 0xEEEEEEEE, "dfdsoc" },
+	/* 普通 System RAM：验证「A 槽启动不 memset 的区」。
+	 * 三块各一个魔数，跨启动后看哪些留存。 */
+	{ 0xa5000000UL, "/data/local/tmp/probe_ram_a.bin",    0x1000, 0x52414d31, "ram_a" },
+	{ 0xb4000000UL, "/data/local/tmp/probe_ram_b.bin",    0x1000, 0x52414d32, "ram_b" },
+	{ 0xbf000000UL, "/data/local/tmp/probe_ram_c.bin",    0x1000, 0x52414d33, "ram_c" },
 };
 
 struct kfn {
