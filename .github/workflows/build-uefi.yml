@@ -38,7 +38,7 @@ jobs:
             uefi
             UniXNU
             UniXNU-Dali
-          key: uefi-src-${{ inputs.uefi_commit }}-${{ inputs.unixnu_commit }}-v2
+          key: uefi-src-${{ inputs.uefi_commit }}-${{ inputs.unixnu_commit }}-fork1
 
       - name: fetch pinned sources
         if: steps.src.outputs.cache-hit != 'true'
@@ -49,7 +49,8 @@ jobs:
           git -C uefi checkout '${{ inputs.uefi_commit }}'
           git -C uefi submodule update --init --recursive
           # build_uefi.py 要求 UniXNU 是 uefi 的同级目录（package/ + drivers/DarwinBoot）
-          git clone https://github.com/localhosts-A/UniXNU UniXNU
+          # fork：上游 localhosts-A/UniXNU 我们无写权限，改动推到 gdkssm/UniXNU（内容一致，仅多 d 系列补丁）
+          git clone https://github.com/gdkssm/UniXNU UniXNU
           git -C UniXNU fetch origin '${{ inputs.unixnu_commit }}'
           git -C UniXNU checkout '${{ inputs.unixnu_commit }}'
           # 坑：UniXNU 把 drivers/NativeMetal 钉在 c6d29ca，该 commit 上游已被 force-push 抹掉
@@ -83,7 +84,7 @@ jobs:
             uefi
             UniXNU
             UniXNU-Dali
-          key: uefi-src-${{ inputs.uefi_commit }}-${{ inputs.unixnu_commit }}-v2
+          key: uefi-src-${{ inputs.uefi_commit }}-${{ inputs.unixnu_commit }}-fork1
 
       # 2) pip / stuart 工具链缓存：Mu_Basecore 的 pip 依赖装一次够
       - name: cache pip+stuart
