@@ -77,6 +77,7 @@ static const struct target targets[] = {
 	{ 0xbfc00000UL, "/data/local/tmp/probe_atflog.bin",   0x2000, 0xCCCCCCCC, "atf-log"},
 	{ 0x8bc00000UL, "/data/local/tmp/probe_8bc.bin",      0x10000, 0xDEADBEEF, "met"    },
 	{ 0xaec30000UL, "/data/local/tmp/probe_aec30.bin",    0x2000, 0xAEC30001, "pstore" },
+	{ 0xef800000UL, "/data/local/tmp/probe_dfdsoc.bin",   0x2000, 0xEEEEEEEE, "dfdsoc" },
 };
 
 struct kfn {
