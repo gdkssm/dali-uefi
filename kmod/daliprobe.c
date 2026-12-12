@@ -192,7 +192,7 @@ static int mark_one(const struct kfn *k, const struct target *t)
 	u32 mk = t->mark ? t->mark : (u32)WR_MAGIC;
 	loff_t pos = 0;
 	char buf[96];
-	int len, r;
+	int len;
 
 	/* 先只读映射，确认这块物理地址在当前内核里可访问；不可访问就不写，
 	 * 避免 secure TZASC 保护的块在写时直接 oops */
@@ -204,7 +204,7 @@ static int mark_one(const struct kfn *k, const struct target *t)
 			return -ENOMEM;
 		probe = *(volatile u32 *)va;
 		k->unmap(va);
-		if ((unsigned long)probe == 0xdeadUL || probe == 0xbadUL)
+		if (probe == 0xdeadUL || probe == 0xbadUL)
 			return -EACCES;
 	}
 
