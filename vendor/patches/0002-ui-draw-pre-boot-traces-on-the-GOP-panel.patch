@@ -1,4 +1,4 @@
-From 233362a0b2365be12a1e300431fa8d4c8e754347 Mon Sep 17 00:00:00 2001
+From 0a14c7442ffec3da18084a0fe1afaca1ffdb0ea8 Mon Sep 17 00:00:00 2001
 From: minis <a@b>
 Date: Sun, 13 Dec 2026 00:35:42 +0800
 Subject: [PATCH 2/2] ui: draw pre-boot traces on the GOP panel
@@ -8,10 +8,10 @@ without output left nothing to look at. Add UniXNUUiBootLine() and use it for
 GOP mode/format, simple-framebuffer injection result and the StartImage marker.
 ---
  package/UniXNUPkg/Library/UniXNULib/Boot.c    |  1 +
- package/UniXNUPkg/Library/UniXNULib/Inject.c  | 18 ++++++++
- .../UniXNUPkg/Library/UniXNULib/Internal.h    | 13 ++++++
- package/UniXNUPkg/Library/UniXNULib/Ui.c      | 44 +++++++++++++++++++
- 4 files changed, 76 insertions(+)
+ package/UniXNUPkg/Library/UniXNULib/Inject.c  | 18 +++++++
+ .../UniXNUPkg/Library/UniXNULib/Internal.h    | 13 +++++
+ package/UniXNUPkg/Library/UniXNULib/Ui.c      | 48 +++++++++++++++++++
+ 4 files changed, 80 insertions(+)
 
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Boot.c b/package/UniXNUPkg/Library/UniXNULib/Boot.c
 index 4b1e737..d99a3b0 100644
@@ -109,10 +109,23 @@ index 71aa4b8..8a14ba9 100644
  UniXNUUiDrawEntry (
    IN UNIXNU_UI      *Ui,
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Ui.c b/package/UniXNUPkg/Library/UniXNULib/Ui.c
-index d4599b7..25f5960 100644
+index d4599b7..1440254 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/Ui.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Ui.c
-@@ -693,6 +693,50 @@ UniXNUUiInit (
+@@ -19,6 +19,12 @@ STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mDim         = PIXEL (0x7C, 0x83, 0x
+ STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mAccent      = PIXEL (0x2A, 0x5B, 0xD7);
+ STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mRow         = PIXEL (0x17, 0x1A, 0x20);
+ STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mError       = PIXEL (0xFF, 0x8A, 0x80);
++
++//
++// Graphics surface of the last UniXNUUiInit (), kept so that code which runs
++// after the menu can still draw (boot traces visible on a phone with no serial).
++//
++STATIC UNIXNU_UI  *mBootUi = NULL;
+ STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mRule        = PIXEL (0x26, 0x2A, 0x31);
+ STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mMarker      = PIXEL (0xFF, 0xFF, 0xFF);
+ STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mBadge       = PIXEL (0x26, 0x2A, 0x31);
+@@ -693,6 +699,48 @@ UniXNUUiInit (
    } else {
      UniXNULog ("ui: headless (no GOP, no text console)");
    }
@@ -127,8 +140,6 @@ index d4599b7..25f5960 100644
 +// silent crash. Keep it in the graphics mode only: it draws on the same GOP
 +// surface the menu uses.
 +//
-+STATIC UNIXNU_UI  *mBootUi = NULL;
-+
 +VOID
 +UniXNUUiBootLine (
 +  IN UINTN        Line,
