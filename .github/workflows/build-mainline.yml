@@ -116,6 +116,7 @@ jobs:
           run marks4     python3 "$P/patch-marks4.py"
           if [ "$SCATTER" = on ]; then run scatter python3 "$P/patch-scatter.py"; fi
           # 注意：scatter 的 Q1 需要两遍汇编回填表地址，见 patch-scatter.sh（在 build 阶段执行）
+          run idmap39    python3 "$P/patch-idmap39.py"
           run stepmark   python3 "$P/patch-stepmark.py"
           run stepmarkproc python3 "$P/patch-stepmark-proc.py"
           run stepmarkmmu python3 "$P/patch-stepmark-mmu.py"
