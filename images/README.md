@@ -1,4 +1,4 @@
-# images/ — 镜像存档
+﻿# images/ — 镜像存档
 
 所有镜像都是 **解压后的原始分区镜像**，用 `xz -dk *.xz` 解压后 `dd` 写入对应分区。
 `MD5SUMS` 记录的是**解压后**的 md5（`md5sum` 校验前需先解压）。
@@ -30,3 +30,4 @@
 - 这些都是**私有调试用**镜像，只适用于 Redmi K80 Ultra（dali / mt6991）。
 - 刷写前务必确认目标分区；`init_boot` 与 `boot` 不能混用。
 - 仓库里没有备份 `lk`、`vbmeta`、`super` 等关键分区。
+| `boot_b_p304_mpidr.img.xz` | `40269648370de30bffc1c861e154fa2a` | boot_b | 7.3 + CPU MPIDR 修为真机 4+3+1（DTB 已验证）；待实测 |

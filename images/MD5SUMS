@@ -1,4 +1,4 @@
-cb0849000dbc9904e8a96d63749af49d  boot_b_p144_ml73.img
+﻿cb0849000dbc9904e8a96d63749af49d  boot_b_p144_ml73.img
 5c048dfbc3340eed29700621132c868d  boot_b_p154_16k.img
 a9b4fd7fad132816566e5e0b946fbe3e  boot_b_p179.img
 48d538b556ce1f0789a14638213b70eb  boot_b_p181.img
@@ -19,3 +19,4 @@ aa2e77a5a4cf1be66822505e85b1099a  init_boot_b_p56.img
 f4fd22bd34d1f4adc89a016fcf42ce18  init_boot_b_p57.img
 bde14390e4d79369fdd4acdd6e0a7a16  misc_a.img
 0fc826b5aa2633a000a2466abceff922  misc_b_try1.img
+40269648370de30bffc1c861e154fa2a  boot_b_p304_mpidr.img
