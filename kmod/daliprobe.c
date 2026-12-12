@@ -15,6 +15,8 @@
 //     p_kernel_write=0x$(grep -w kernel_write $K | cut -d' ' -f1)
 // 不引用任何内核导出符号，避免 modpost 报 undefined。
 #include <linux/module.h>
+#include <linux/string.h>
+#include <linux/stddef.h>
 #include <asm/pgtable-types.h>
 #include <asm/pgtable.h>
 #undef PAGE_KERNEL
@@ -33,12 +35,18 @@ typedef void  (*iounmap_t)(const void *);
 typedef void *(*filp_open_t)(const char *, int, umode_t);
 typedef int   (*filp_close_t)(void *, void *);
 typedef ssize_t (*kernel_write_t)(void *, const void *, size_t, loff_t *);
+/* 6.6 里 probe_kernel_read 已改名为 copy_from_kernel_nofault。
+ * 它走 __get_kernel_nofault 的异常表：目标页不可访问（no-map 段被剔除的
+ * 线性映射、secure 块、任何 level-3 permission fault）时返回 -EFAULT，
+ * 而不是像裸解引用那样直接 oops → ipanic。所有读都必须走它。 */
+typedef int (*cfkn_t)(void *, const void *, size_t);
 
 static unsigned long p_ioremap_prot;
 static unsigned long p_iounmap;
 static unsigned long p_filp_open;
 static unsigned long p_filp_close;
 static unsigned long p_kernel_write;
+static unsigned long p_cfkn;
 static int p_write;
 static int p_target;
 module_param(p_ioremap_prot, ulong, 0444);
@@ -46,6 +54,7 @@ module_param(p_iounmap,       ulong, 0444);
 module_param(p_filp_open,     ulong, 0444);
 module_param(p_filp_close,    ulong, 0444);
 module_param(p_kernel_write,  ulong, 0444);
+module_param(p_cfkn,          ulong, 0444);
 module_param(p_write,         int,   0444);
 module_param(p_target,        int,   0444);
 /* 覆盖目标 size（用于一次性 dump 大块，如 atf-log 2MB） */
@@ -93,6 +102,7 @@ struct kfn {
 	filp_open_t     open;
 	filp_close_t    close;
 	kernel_write_t  write;
+	cfkn_t          cfkn;	/* copy_from_kernel_nofault：唯一允许的读手段 */
 };
 
 
@@ -108,7 +118,7 @@ static void scan_range(const struct kfn *k)
 	int hit = 0, chunks = 0, mapped = 0;
 	void *fp;
 	loff_t pos = 0;
-	char line[128];
+	char line[160];
 	int len;
 
 	fp = k->open("/data/local/tmp/probe_scan.txt",
@@ -123,92 +133,128 @@ static void scan_range(const struct kfn *k)
 	for (off = 0; off < p_scan_len && hit < SCAN_MAXHIT; off += SCAN_CHUNK) {
 		unsigned long pa = p_scan_start + off;
 		unsigned long n = p_scan_len - off;
-		u32 *w, *end;
-		void *va;
+		u32 head[16];
+		size_t hz, q;
+		int off2 = 0;
+		u32 i;
 
 		if (n > SCAN_CHUNK)
 			n = SCAN_CHUNK;
-		/* 每窗先只读映射+读首字，再决定是否整窗扫。ioremap 只保证
-		 * 映射建立，不保证 pfn 可读（上一次就是 map 成功、首次读才
-		 * 炸 level-3 permission fault 并 ipanic），所以必然要读。 */
-		va = k->map((phys_addr_t)pa, (size_t)n, PAGE_READONLY);
-		if (!va)
+		/* 每窗先用 copy_from_kernel_nofault 探可读性。ioremap 只表示
+		 * 映射建了，不代表 pfn 可读：直接解引用会炸 level-3 permission
+		 * fault（ISS=0xf）→ ipanic。cfkn 走异常表，读不通返回 -EFAULT，
+		 * 内核毫发无伤。这一条就是「加载就 panic」的修复点。 */
+		hz = (n < sizeof(head)) ? (size_t)n : sizeof(head);
+		if (k->cfkn(head, (const void *)(uintptr_t)pa, hz))
 			continue;
 		mapped++;
-		/* 前 16 个字无条件记录：ioremap no-map 段能不能读、开头是
-		 * 什么内容，都靠这一段取证（p_scan_len 给 64 就够）。
-		 * kernel_write 会推进 *pos，所以一个窗口只拼一次、只写一次。 */
-		{
-			u32 k16 = (n / 4) < 16 ? (n / 4) : 16, q;
-			int off2 = 0;
 
+		off2 += scnprintf(line + off2, sizeof(line) - off2,
+				  "RAW %#lx:", pa);
+		for (q = 0; q < hz / 4 && off2 < (int)sizeof(line) - 12; q++)
 			off2 += scnprintf(line + off2, sizeof(line) - off2,
-					  "RAW %#lx:", pa);
-			for (q = 0; q < k16 && off2 < (int)sizeof(line) - 12; q++)
-				off2 += scnprintf(line + off2, sizeof(line) - off2,
-						  " %08x", ((u32 *)va)[q]);
-			off2 += scnprintf(line + off2, sizeof(line) - off2, "\n");
-			k->write(fp, line, off2, &pos);
-		}
-		w = (u32 *)va;
-		end = (u32 *)((char *)va + n - 4);
-		for (; w <= end; w++) {
-			u32 v = *w;
-			const char *tag = NULL;
+					  " %08x", head[q]);
+		off2 += scnprintf(line + off2, sizeof(line) - off2, "\n");
+		k->write(fp, line, off2, &pos);
 
-			if (v == M_ALDS) tag = "ALDS";
-			else if (v == M_ALDE) tag = "ALDE";
-			else if (v == M_DBGC) tag = "DBGC";
-			else if (v == M_1AAB) tag = "1aab";
-			else continue;
-			if (v == M_ALDS && w + 1 <= end)
-				len = scnprintf(line, sizeof(line),
-						"%s %#lx step=%u\n", tag,
-						pa + ((char *)w - (char *)va), w[1]);
-			else
-				len = scnprintf(line, sizeof(line), "%s %#lx\n",
-						tag, pa + ((char *)w - (char *)va));
+		/* 整窗逐字扫，每读一个字都走 cfkn，不裸解引用 */
+		for (i = 0; i + 4 <= n && hit < SCAN_MAXHIT; i += 4) {
+			u32 v;
+			const char *tag = NULL;
+			u32 idx = 0;
+			int has_idx = 0;
+
+			if (k->cfkn(&v, (const void *)(uintptr_t)(pa + i), 4))
+				break;	/* 本窗后半段读不通，放弃剩下的 */
+			if (v == M_ALDS) {
+				tag = "ALDS";
+				if (!k->cfkn(&idx,
+					     (const void *)(uintptr_t)(pa + i + 4), 4))
+					has_idx = 1;
+			} else if (v == M_ALDE) {
+				tag = "ALDE";
+			} else if (v == M_DBGC) {
+				tag = "DBGC";
+			} else if (v == M_1AAB) {
+				tag = "1aab";
+			} else {
+				continue;
+			}
+
+			len = scnprintf(line, sizeof(line),
+					"%s @ %#lx (off +%#lx)%s%u\n",
+					tag, pa + i, i,
+					has_idx ? " idx=" : "",
+					has_idx ? idx : 0);
 			k->write(fp, line, len, &pos);
-			if (++hit >= SCAN_MAXHIT)
-				break;
+			hit++;
 		}
-		k->unmap(va);
 		chunks++;
 	}
 
-	len = scnprintf(line, sizeof(line), "=== done: %d chunks, %d mapped, %d hits ===\n",
+	len = scnprintf(line, sizeof(line),
+			"=== done: %d windows, %d mapped, %d hits ===\n",
 			chunks, mapped, hit);
 	k->write(fp, line, len, &pos);
 	k->close(fp, NULL);
 }
 
-DALI_NOCFI
+/* 分段 cfkn 拷贝：每段 CH 字节，失败就记 -EFAULT 并推进到下一段，
+ * 绝不因为某个 no-map 页不可读而 oops。dump 目标是「尽量取出能读的部分」，
+ * 读不到的段落写成 0 并在头部记 fail 数。 */
+#define DUMP_CHUNK 0x1000UL
+
 static int dump_one(const struct kfn *k, const struct target *t)
 {
-	void *va, *fp;
+	void *fp;
 	unsigned long sz = p_size ? p_size : (t->size ? t->size : PA_SIZE);
-	ssize_t n;
+	unsigned long off, bad = 0;
+	char buf[DUMP_CHUNK];
 	loff_t pos = 0;
-	char hdr[96];
+	char hdr[128];
 	int hl;
 
-	va = k->map((phys_addr_t)t->pa, sz, PAGE_KERNEL);
-	if (!va)
-		return -ENOMEM;
-
 	fp = k->open(t->path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-	if ((unsigned long)fp > (unsigned long)-4096UL) {
-		k->unmap(va);
+	if ((unsigned long)fp > (unsigned long)-4096UL)
 		return (int)(long)fp;
+
+	/* 先探首 4 字节，整块不可读就直接记一行失败退出，不写空文件 */
+	{
+		u32 first;
+
+		if (k->cfkn(&first, (const void *)(uintptr_t)t->pa, 4)) {
+			hl = scnprintf(hdr, sizeof(hdr),
+				       "DALIPROBE3 %s pa=%#lx sz=%#lx UNREADABLE\n",
+				       t->name, t->pa, sz);
+			k->write(fp, hdr, hl, &pos);
+			k->close(fp, NULL);
+			return -EFAULT;
+		}
+		hl = scnprintf(hdr, sizeof(hdr),
+			       "DALIPROBE3 %s pa=%#lx sz=%#lx first=%#x ",
+			       t->name, t->pa, sz, first);
+		k->write(fp, hdr, hl, &pos);
 	}
 
-	hl = scnprintf(hdr, sizeof(hdr), "DALIPROBE3 %s pa=%#lx sz=%#lx ", t->name, t->pa, sz);
-	k->write(fp, hdr, hl, &pos);
-	n = k->write(fp, va, (size_t)sz, &pos);
-	k->close(fp, NULL);
-	k->unmap(va);
+	for (off = 0; off < sz; off += DUMP_CHUNK) {
+		unsigned long n = sz - off;
 
-	return n > 0 ? 0 : -EIO;
+		if (n > DUMP_CHUNK)
+			n = DUMP_CHUNK;
+		if (k->cfkn(buf, (const void *)(uintptr_t)(t->pa + off), n)) {
+			memset(buf, 0, n);
+			bad++;
+		}
+		k->write(fp, buf, n, &pos);
+	}
+
+	/* 头部行收尾：把 bad 计数补在 "first=..." 后面同一行 */
+	hl = scnprintf(hdr, sizeof(hdr), "bad=%lu/%lu\n",
+		       bad, (sz + DUMP_CHUNK - 1) / DUMP_CHUNK);
+	k->write(fp, hdr, hl, &pos);
+	k->close(fp, NULL);
+
+	return bad ? -EFAULT : 0;
 }
 
 /* 写标记：每 4KB 页首写 magic，尾再写 ~magic，便于判断是否被部分覆盖 */
@@ -216,26 +262,25 @@ DALI_NOCFI
 static int mark_one(const struct kfn *k, const struct target *t)
 {
 	void *va, *fp;
-	u32 *p;
-	unsigned long off, sz = t->size ? t->size : PA_SIZE;
+	u32 *p, rb = 0;
+	unsigned long off, sz = t->size ? t->size : PA_SIZE, wrote = 0;
 	u32 mk = t->mark ? t->mark : (u32)WR_MAGIC;
 	loff_t pos = 0;
-	char buf[96];
+	char buf[128];
 	int len;
 
-	/* 先只读映射，确认这块物理地址在当前内核里可访问；不可访问就不写，
-	 * 避免 secure TZASC 保护的块在写时直接 oops */
-	{
-		volatile u32 probe;
+	/* 写前逐页 cfkn 预检：读不通的页一律不写。向 no-map / secure 页写
+	 * 同样触发 permission fault，那才是真正没法救的 panic。 */
+	for (off = 0; off < sz; off += 0x1000) {
+		u32 probe;
 
-		va = k->map((phys_addr_t)t->pa, sz, PAGE_READONLY);
-		if (!va)
-			return -ENOMEM;
-		probe = *(volatile u32 *)va;
-		k->unmap(va);
-		if (probe == 0xdeadUL || probe == 0xbadUL)
-			return -EACCES;
+		if (k->cfkn(&probe, (const void *)(uintptr_t)(t->pa + off), 4))
+			break;
 	}
+	if (off == 0)		/* 首页就不可读：整块放弃 */
+		return -EFAULT;
+	if (off < sz)
+		sz = off;	/* 只写到第一个不可读页之前 */
 
 	va = k->map((phys_addr_t)t->pa, sz, PAGE_KERNEL);
 	if (!va)
@@ -244,13 +289,17 @@ static int mark_one(const struct kfn *k, const struct target *t)
 	p = (u32 *)va;
 	for (off = 0; off < sz; off += 0x1000) {
 		unsigned long end = (off + 0x1000 <= sz) ? off + 0x1000 : sz;
+
 		p[off / 4] = mk;
 		p[end / 4 - 1] = ~mk;
+		wrote++;
 	}
 
-	/* 立刻回读校验，确认写入真的落到 DRAM 而不是被丢掉 */
-	len = scnprintf(buf, sizeof(buf), "write %s %#lx: [0]=%#x last=%#x\n",
-			t->name, t->pa, p[0], p[sz / 4 - 1]);
+	/* 回读也走 cfkn，不裸解引用 */
+	(void)k->cfkn(&rb, (const void *)(uintptr_t)t->pa, 4);
+	len = scnprintf(buf, sizeof(buf),
+			"write %s %#lx: pages=%lu first=%#x expect=%#x\n",
+			t->name, t->pa, wrote, rb, mk);
 
 	fp = k->open("/data/local/tmp/probe_write.log",
 		     O_WRONLY | O_CREAT | O_APPEND, 0644);
@@ -269,7 +318,7 @@ static int __init daliprobe_init(void)
 	int i, ret = 0;
 
 	if (!p_ioremap_prot || !p_iounmap || !p_filp_open ||
-	    !p_filp_close || !p_kernel_write) {
+	    !p_filp_close || !p_kernel_write || !p_cfkn) {
 		pr_err("daliprobe: 缺少符号地址参数，请从 /proc/kallsyms 取值后"
 		       "用 p_xxx=0x... 传入\n");
 		return -EINVAL;
@@ -280,6 +329,7 @@ static int __init daliprobe_init(void)
 	k.open   = (filp_open_t)p_filp_open;
 	k.close  = (filp_close_t)p_filp_close;
 	k.write  = (kernel_write_t)p_kernel_write;
+	k.cfkn   = (cfkn_t)p_cfkn;
 
 	/* p_target 指定只处理第几个目标（1 起），0 = 全部；逐个 insmod 可隔离 fault。
 	 * 表为空时整个循环不执行，只剩扫描路径。 */
