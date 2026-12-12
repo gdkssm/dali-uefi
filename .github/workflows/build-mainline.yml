@@ -156,6 +156,8 @@ jobs:
           test "$(grep -c 'DALI_EMBFDT' arch/arm64/kernel/setup.c)" -ge 6 || { echo "EMBFDT marks missing"; exit 1; }
           test "$(grep -c 'DALI_PARPROBE' arch/arm64/kernel/setup.c)" -ge 4 || { echo "PARPROBE marks missing"; exit 1; }
           test "$(grep -c 'DALI_LADDER2' arch/arm64/kernel/setup.c)" -ge 2 || { echo "LADDER2 missing"; exit 1; }
+          # delay.c 打点自检：p309 曾因锚点不匹配静默零调用点
+          test "$(grep -c 'dali_hook_delay' arch/arm64/lib/delay.c)" -ge 4 || { echo "delay.c hook missing ($(grep -c 'dali_hook_delay' arch/arm64/lib/delay.c) sites)"; exit 1; }
 
           # LK 的 cmdline 带 initcall_blacklist=ufshcd_core_init，按名字匹配，
           # 改个名就能绕过（厂商内核时代已证实）。UFS 是主线能起来的关键。
