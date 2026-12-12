@@ -83,6 +83,9 @@ static const struct target targets[] = {
 	{ 0xa5000000UL, "/data/local/tmp/probe_ram_a.bin",    0x1000, 0x52414d31, "ram_a" },
 	{ 0xb4000000UL, "/data/local/tmp/probe_ram_b.bin",    0x1000, 0x52414d32, "ram_b" },
 	{ 0xbf000000UL, "/data/local/tmp/probe_ram_c.bin",    0x1000, 0x52414d33, "ram_c" },
+	/* mblock-10-log_store: LK/PL 日志存储区，真机 reg 0x47ffb0000 size 0x40000。
+	 * 同一次 LK 运行里试 B 槽失败回 A 槽的全过程都该在这里。 */
+	{ 0x47ffb0000UL, "/data/local/tmp/probe_logstore.bin", 0x40000, 0x4c4f4753, "log_store" },
 };
 
 struct kfn {
