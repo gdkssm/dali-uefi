@@ -1,0 +1,163 @@
+From 1dc2e8a6437f2093b839412538c204ae5d28922e Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Sun, 13 Dec 2026 00:17:56 +0800
+Subject: [PATCH] inject: publish GOP frame buffer as DT simple-framebuffer
+
+arm64 has no screen_info, so a chain-loaded kernel finds no scanout buffer:
+simpledrm never probes, fbcon never binds, and the boot is silent even when
+the kernel is alive. Describe the current GOP mode as a simple-framebuffer DT
+node (compatible/reg/stride/format) and log base, size and stride.
+---
+ package/UniXNUPkg/Library/UniXNULib/Inject.c | 129 +++++++++++++++++++
+ 1 file changed, 129 insertions(+)
+
+diff --git a/package/UniXNUPkg/Library/UniXNULib/Inject.c b/package/UniXNUPkg/Library/UniXNULib/Inject.c
+index 08f07b8..6a93c04 100644
+--- a/package/UniXNUPkg/Library/UniXNULib/Inject.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Inject.c
+@@ -339,6 +339,134 @@ UniXNUApplyDtPatches (
+   return (Failed == 0) ? EFI_SUCCESS : EFI_PROTOCOL_ERROR;
+ }
+ 
++// ---------------------------------------------------------------------------
++// simple-framebuffer hand-over
++// ---------------------------------------------------------------------------
++
++STATIC
++VOID
++FdtPutBe32 (
++  OUT UINT8   *Buffer,
++  IN  UINT32  Value
++  )
++{
++  Buffer[0] = (UINT8)(Value >> 24);
++  Buffer[1] = (UINT8)(Value >> 16);
++  Buffer[2] = (UINT8)(Value >> 8);
++  Buffer[3] = (UINT8)Value;
++}
++
++//
++// Publish the GOP frame buffer as a "simple-framebuffer" node so the kernel's
++// sysfb/simpledrm can take over the screen. arm64 has no screen_info, so
++// without this the kernel has no way to find the scanout buffer and will boot
++// with no visible output even when it is running fine.
++//
++STATIC
++EFI_STATUS
++InjectSimpleFramebuffer (
++  IN OUT VOID  *Fdt
++  )
++{
++  EFI_GRAPHICS_OUTPUT_PROTOCOL       *Gop;
++  EFI_GRAPHICS_OUTPUT_MODE_INFORMATION  *Info;
++  CONST CHAR8                        *Format;
++  UINT8                              Reg[16];
++  UINT32                             Stride;
++  UINT32                             Value;
++  UINT64                             Size;
++  UINT32                             Base;
++  INT32                              Offset;
++  INT32                              Result;
++
++  if (EFI_ERROR (gBS->LocateProtocol (&gEfiGraphicsOutputProtocolGuid, NULL, (VOID **)&Gop)) ||
++      (Gop->Mode == NULL) || (Gop->Mode->Info == NULL))
++  {
++    UniXNULog ("fb: no GOP, simple-framebuffer not injected");
++    return EFI_NOT_FOUND;
++  }
++
++  Info = Gop->Mode->Info;
++  switch (Info->PixelFormat) {
++    case PixelBlueGreenRedReserved8BitPerColor:
++      Format = "a8r8g8b8";
++      break;
++    case PixelRedGreenBlueReserved8BitPerColor:
++      Format = "a8b8g8r8";
++      break;
++    default:
++      //
++      // Bitmask formats have no simple-framebuffer spelling; skip rather than
++      // describe the buffer wrongly.
++      //
++      UniXNULog ("fb: unsupported pixel format %u, not injected", (UINT32)Info->PixelFormat);
++      return EFI_UNSUPPORTED;
++  }
++
++  Base   = (UINT32)Gop->Mode->FrameBufferBase;
++  Stride = (UINT32)Info->PixelsPerScanLine * 4;
++  Size   = (UINT64)Stride * Info->VerticalResolution;
++  if ((UINT64)Gop->Mode->FrameBufferBase > MAX_UINT32) {
++    UniXNULog ("fb: frame buffer above 4 GiB (0x%lx), not injected", Gop->Mode->FrameBufferBase);
++    return EFI_UNSUPPORTED;
++  }
++  UniXNULog (
++    "fb: 0x%x %ux%u stride %u %a (%u bytes)",
++    Base,
++    (UINT32)Info->HorizontalResolution,
++    (UINT32)Info->VerticalResolution,
++    Stride,
++    Format,
++    (UINT32)Size
++    );
++
++  Offset = EnsureNode (Fdt, "/framebuffer");
++  if (Offset < 0) {
++    return EFI_PROTOCOL_ERROR;
++  }
++
++  //
++  // Root is #address-cells = <2>, #size-cells = <2>.
++  //
++  FdtPutBe32 (Reg + 0,  0);
++  FdtPutBe32 (Reg + 4,  Base);
++  FdtPutBe32 (Reg + 8,  (UINT32)(Size >> 32));
++  FdtPutBe32 (Reg + 12, (UINT32)Size);
++
++  Result = FdtSetProp (Fdt, Offset, "compatible", "simple-framebuffer", sizeof ("simple-framebuffer"));
++  if (Result < 0) {
++    goto Failed;
++  }
++
++  Result = FdtSetProp (Fdt, Offset, "reg", Reg, sizeof (Reg));
++  if (Result < 0) {
++    goto Failed;
++  }
++
++  Value  = Stride;
++  {
++    UINT8  StrideBytes[4];
++
++    FdtPutBe32 (StrideBytes, Value);
++    Result = FdtSetProp (Fdt, Offset, "stride", StrideBytes, sizeof (StrideBytes));
++  }
++
++  if (Result < 0) {
++    goto Failed;
++  }
++  Result = FdtSetProp (Fdt, Offset, "format", Format, (UINT32)AsciiStrSize (Format));
++  if (Result < 0) {
++    goto Failed;
++  }
++
++  UniXNULog ("fb: simple-framebuffer node installed");
++  return EFI_SUCCESS;
++
++Failed:
++  UniXNULog ("fb: cannot install simple-framebuffer: %a", FdtStrerror (Result));
++  return EFI_PROTOCOL_ERROR;
++}
++
+ EFI_STATUS
+ UniXNUPrepareDeviceTree (
+   IN  UNIXNU_CONFIG  *Config,
+@@ -423,6 +551,7 @@ UniXNUPrepareDeviceTree (
+     //
+     UniXNUApplyDtPatches (Tree, Config->Patches, Config->PatchCount);
+     UniXNUApplyDtPatches (Tree, Entry->Patches, Entry->PatchCount);
++    InjectSimpleFramebuffer (Tree);
+     FdtPack (Tree);
+     Status = gBS->InstallConfigurationTable (&gFdtTableGuid, Tree);
+   }
+-- 
+2.47.3
+

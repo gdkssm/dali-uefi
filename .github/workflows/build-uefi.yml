@@ -38,7 +38,7 @@ jobs:
             uefi
             UniXNU
             UniXNU-Dali
-          key: uefi-src-${{ inputs.uefi_commit }}-${{ inputs.unixnu_commit }}-fork1
+          key: uefi-src-${{ inputs.uefi_commit }}-${{ inputs.unixnu_commit }}-v2
 
       - name: fetch pinned sources
         if: steps.src.outputs.cache-hit != 'true'
@@ -49,8 +49,7 @@ jobs:
           git -C uefi checkout '${{ inputs.uefi_commit }}'
           git -C uefi submodule update --init --recursive
           # build_uefi.py 要求 UniXNU 是 uefi 的同级目录（package/ + drivers/DarwinBoot）
-          # fork：上游 localhosts-A/UniXNU 我们无写权限，改动推到 gdkssm/UniXNU（内容一致，仅多 d 系列补丁）
-          git clone https://github.com/gdkssm/UniXNU UniXNU
+          git clone https://github.com/localhosts-A/UniXNU UniXNU
           git -C UniXNU fetch origin '${{ inputs.unixnu_commit }}'
           git -C UniXNU checkout '${{ inputs.unixnu_commit }}'
           # 坑：UniXNU 把 drivers/NativeMetal 钉在 c6d29ca，该 commit 上游已被 force-push 抹掉
@@ -84,7 +83,23 @@ jobs:
             uefi
             UniXNU
             UniXNU-Dali
-          key: uefi-src-${{ inputs.uefi_commit }}-${{ inputs.unixnu_commit }}-fork1
+          key: uefi-src-${{ inputs.uefi_commit }}-${{ inputs.unixnu_commit }}-v2
+
+      # 1.5) 本地补丁：我们对 UniXNU 的改动以 patch 形式放在本仓库 vendor/patches/，
+      #      上游只当基线 commit，不再需要能写的 fork。缓存里存的是未打补丁的干净树。
+      - name: apply local patches
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for P in "$GITHUB_WORKSPACE"/src/vendor/patches/*.patch; do
+            echo "--- $(basename "$P")"
+            if git -C UniXNU apply --reverse --check "$P" 2>/dev/null; then
+              echo "already applied, skipping"
+            else
+              git -C UniXNU apply --index "$P"
+            fi
+          done
+          git -C UniXNU --no-pager diff --stat HEAD
 
       # 2) pip / stuart 工具链缓存：Mu_Basecore 的 pip 依赖装一次够
       - name: cache pip+stuart
