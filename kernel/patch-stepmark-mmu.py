@@ -23,23 +23,23 @@ BODY = (
     "\t/* DALI STEPMARK %d */\n"
     "\tmovz\tx9, #0x0\n"
     "\tmovk\tx9, #0xaee0, lsl #16\n"
-    "\tmovz\tw11, #0x4244\n"
-    "\tmovk\tw11, #0x4347, lsl #16\n"
-    "\tstr\tw11, [x9]\n"
-    "\tstr\twzr, [x9, #4]\n"
-    "\tmov\tw12, #224\n"
-    "\tstr\tw12, [x9, #8]\n"
     "\tmovz\tw11, #0x4c41\n"
     "\tmovk\tw11, #0x5344, lsl #16\n"
     "\tstr\tw11, [x9, #%d]\n"
     "\tmov\tw13, #%d\n"
     "\tstr\tw13, [x9, #%d]\n"
+    "\t/* flush: RGU 复位不会回写脏行 */\n"
+    "\tdsb\tsy\n"
+    "\tdc\tcivac, x9\n"
+    "\tadd\tx14, x9, #%d\n"
+    "\tdc\tcivac, x14\n"
+    "\tdsb\tsy\n"
 )
 
 
 def asm(step):
     off = 12 + 8 * step
-    return BODY % (step, off, step, off)
+    return BODY % (step, off, step, off, off)
 
 
 ANCHORS = [
