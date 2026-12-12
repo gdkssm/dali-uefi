@@ -105,3 +105,18 @@
 &uart0 {
 	status = "disabled";
 };
+
+/*
+ * dali 真机是 3 个 cluster：4x A720 + 3x X4 + 1x X925，
+ * MPIDR 分别是 0x000-0x003 / 0x100-0x102 / 0x200。
+ * 上游 mt6991.dtsi 按「一核一 cluster」写成了 0x000/0x100/.../0x700，
+ * 会让 cpu_logical_map / PSCI CPU_ON 的目标 MPIDR 全错，这里逐个覆盖。
+ */
+&cpu0 { reg = <0x000>; };
+&cpu1 { reg = <0x001>; };
+&cpu2 { reg = <0x002>; };
+&cpu3 { reg = <0x003>; };
+&cpu4 { reg = <0x100>; };
+&cpu5 { reg = <0x101>; };
+&cpu6 { reg = <0x102>; };
+&cpu7 { reg = <0x200>; };
