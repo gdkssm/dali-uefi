@@ -46,6 +46,12 @@ typedef ssize_t (*kernel_write_t)(void *, const void *, size_t, loff_t *);
  * 而不是像裸解引用那样直接 oops → ipanic。所有读都必须走它。 */
 typedef int (*cfkn_t)(void *, const void *, size_t);
 
+/* 线性映射基址（arm64 PAGE_OFFSET，4K/39bit = 0xffffff8000000000）。
+ * ioremap_prot 在本机实测对正常 DRAM 也返回 NULL（pgprot 或
+ * pfn_valid 检查被拒），所以默认直接用 linear map：VA = base + PA。
+ * no-map 保留段不在 linear map 里，cfkn 会老实返回 -EFAULT，正好用来
+ * 判定 log_store 是否 no-map。 */
+static unsigned long p_page_offset;
 static unsigned long p_ioremap_prot;
 static unsigned long p_iounmap;
 static unsigned long p_filp_open;
@@ -54,6 +60,7 @@ static unsigned long p_kernel_write;
 static unsigned long p_cfkn;
 static int p_write;
 static int p_target;
+module_param(p_page_offset,  ulong, 0444);
 module_param(p_ioremap_prot, ulong, 0444);
 module_param(p_iounmap,       ulong, 0444);
 module_param(p_filp_open,     ulong, 0444);
@@ -110,6 +117,7 @@ struct kfn {
 	filp_close_t    close;
 	kernel_write_t  write;
 	cfkn_t          cfkn;	/* copy_from_kernel_nofault：唯一允许的读手段 */
+	unsigned long   va_base;	/* 非 0 则用 linear map，跳过 ioremap */
 };
 
 /* PA -> 内核 VA。PA 未页对齐时返回带偏移的 VA，调用方按原 PA 计算偏移。
@@ -123,10 +131,21 @@ static void *map_pa(const struct kfn *k, unsigned long pa, unsigned long sz)
 	unsigned long off  = pa - base;
 	void *va;
 
+	if (k->va_base)
+		return (void *)(k->va_base + pa);
 	if (!k->map_prot)
 		return NULL;
 	va = k->map_prot((phys_addr_t)base, sz + off, PAGE_KERNEL);
 	return va ? (void *)((char *)va + off) : NULL;
+}
+
+/* linear map 的地址不是 ioremap 出来的，绝不能 unmap。 */
+DALI_NOCFI
+static void unmap_pa(const struct kfn *k, void *va)
+{
+	if (!va || k->va_base || !k->unmap)
+		return;
+	k->unmap(va);
 }
 
 
@@ -174,7 +193,7 @@ static void scan_range(const struct kfn *k)
 		va = map_pa(k, pa, n);
 		if (!va || k->cfkn(head, va, hz)) {
 			if (va)
-				k->unmap(va);
+				unmap_pa(k, va);
 			continue;
 		}
 		mapped++;
@@ -219,7 +238,7 @@ static void scan_range(const struct kfn *k)
 			k->write(fp, line, len, &pos);
 			hit++;
 		}
-		k->unmap(va);
+		unmap_pa(k, va);
 		chunks++;
 	}
 
@@ -263,7 +282,7 @@ static int dump_one(const struct kfn *k, const struct target *t)
 		k->write(fp, hdr, hl, &pos);
 		k->close(fp, NULL);
 		if (va)
-			k->unmap(va);
+			unmap_pa(k, va);
 		return -EFAULT;
 	}
 	hl = scnprintf(hdr, sizeof(hdr),
@@ -282,7 +301,7 @@ static int dump_one(const struct kfn *k, const struct target *t)
 		}
 		k->write(fp, buf, n, &pos);
 	}
-	k->unmap(va);
+	unmap_pa(k, va);
 
 	/* 头部行收尾：把 bad 计数补在 "first=..." 后面同一行 */
 	hl = scnprintf(hdr, sizeof(hdr), "bad=%lu/%lu\n",
@@ -320,7 +339,7 @@ static int mark_one(const struct kfn *k, const struct target *t)
 			break;
 	}
 	if (off == 0) {		/* 首页就不可读：整块放弃 */
-		k->unmap(va);
+		unmap_pa(k, va);
 		return -EFAULT;
 	}
 	if (off < sz)
@@ -347,7 +366,7 @@ static int mark_one(const struct kfn *k, const struct target *t)
 		k->write(fp, buf, len, &pos);
 		k->close(fp, NULL);
 	}
-	k->unmap(va);
+	unmap_pa(k, va);
 
 	return 0;
 }
@@ -364,6 +383,7 @@ static int __init daliprobe_init(void)
 		return -EINVAL;
 	}
 
+	k.va_base  = p_page_offset;
 	k.map_prot = (ioremap_prot_t)p_ioremap_prot;
 	k.unmap  = (iounmap_t)p_iounmap;
 	k.open   = (filp_open_t)p_filp_open;
