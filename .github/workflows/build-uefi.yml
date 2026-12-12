@@ -139,6 +139,15 @@ jobs:
           export DALI_PAYLOAD_IMAGE="$PWD/out/payload.img"
           export SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
           test -f out/payload.img || { echo "payload missing"; exit 1; }
+          # build_uefi.py 的 prepare_uefi_environment() 在 Build/ 目录存在时直接 return，
+          # 而从缓存恢复的 Build/ 里没有 stuart 的 ExtDep 状态 → 会报 mu_nasm/Mu-Basetools/onecrypto-bin 未满足。
+          # 所以显式跑一次 --setup/--update 补 ExtDep。
+          DEV=pip-requirements.txt
+          python3 -m pip install --user -r pip-requirements.txt > /tmp/pip.log 2>&1 || true
+          for act in --setup --update; do
+            echo "--- DeviceBuild.py $act"
+            python3 Platforms/Xiaomi/daliPkg/DeviceBuild.py $act -t DEBUG_CLANGPDB > /tmp/dep$act.log 2>&1 || { tail -40 /tmp/dep$act.log; exit 1; }
+          done
           python3 build_uefi.py -d dali -r DEBUG > /tmp/build.log 2>&1 || { tail -80 /tmp/build.log; exit 1; }
           tail -40 /tmp/build.log
           echo '--- artifacts ---'
