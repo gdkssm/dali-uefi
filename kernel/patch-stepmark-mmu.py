@@ -21,22 +21,25 @@ HEAD = 'arch/arm64/kernel/head.S'
 
 BODY = (
     "\t/* DALI STEPMARK %d */\n"
-    "\tmovz\tx9, #0x1000\n"
-    "\tmovk\tx9, #0xaec3, lsl #16\n"
+    "\tmovz\tx9, #0x0\n"
+    "\tmovk\tx9, #0xaee0, lsl #16\n"
+    "\tmovz\tw11, #0x4244\n"
+    "\tmovk\tw11, #0x4347, lsl #16\n"
+    "\tstr\tw11, [x9]\n"
+    "\tstr\twzr, [x9, #4]\n"
+    "\tmov\tw12, #224\n"
+    "\tstr\tw12, [x9, #8]\n"
     "\tmovz\tw11, #0x4c41\n"
     "\tmovk\tw11, #0x5344, lsl #16\n"
+    "\tstr\tw11, [x9, #%d]\n"
     "\tmov\tw13, #%d\n"
-    "\tmov\tx12, #14\n"
-    "%d:\tstr\tw11, [x9]\n"
-    "\tstr\tw13, [x9, #4]\n"
-    "\tadd\tx9, x9, #0x1000\n"
-    "\tsubs\tx12, x12, #1\n"
-    "\tb.ne\t%db\n"
+    "\tstr\tw13, [x9, #%d]\n"
 )
 
 
 def asm(step):
-    return BODY % (step, step, 830 + step, 830 + step)
+    off = 12 + 8 * step
+    return BODY % (step, off, step, off)
 
 
 ANCHORS = [
