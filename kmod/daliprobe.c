@@ -39,12 +39,14 @@ static unsigned long p_filp_open;
 static unsigned long p_filp_close;
 static unsigned long p_kernel_write;
 static int p_write;
+static int p_target;
 module_param(p_ioremap_prot, ulong, 0444);
 module_param(p_iounmap,       ulong, 0444);
 module_param(p_filp_open,     ulong, 0444);
 module_param(p_filp_close,    ulong, 0444);
 module_param(p_kernel_write,  ulong, 0444);
 module_param(p_write,         int,   0444);
+module_param(p_target,        int,   0444);
 
 /* 扫描模式：在 [p_scan_start, +p_scan_len) 里找历史魔数，1MB 一窗 */
 static ulong p_scan_start;
@@ -57,16 +59,20 @@ module_param(p_scan_len,   ulong, 0444);
 struct target {
 	unsigned long pa;
 	const char *path;
+	unsigned int size;	/* 读写字节数，0 = PA_SIZE */
+	u32 mark;		/* 写模式标记值；0 = WR_MAGIC */
+	const char *name;
 };
 
-/* 写模式往这三处都打标记，只要有一处活下来就够；读模式只 dump 前两处 */
+/* 写模式往全部目标打标记（各有不同值），读模式逐个 dump。
+ * 候选全程 no-map 保留块：aee_lk 为首选，BL31/atf-log 是 secure 块，
+ * 读优先、写前先确认读得通。 */
 static const struct target targets[] = {
-	{ 0x8bc00000UL, "/data/local/tmp/probe_8bc.bin"   },
-	{ 0x8bc80000UL, "/data/local/tmp/probe_8bc8.bin"  },
-	{ 0xaec00000UL, "/data/local/tmp/probe_aec.bin"   },
-	{ 0xaec01000UL, "/data/local/tmp/probe_aec1.bin"  },
-	{ 0xaec20800UL, "/data/local/tmp/probe_aec20.bin" },
-	{ 0xaec30000UL, "/data/local/tmp/probe_aec30.bin" },
+	{ 0xbe000000UL, "/data/local/tmp/probe_aee_lk.bin",   0x2000, 0xAAAAAAAA, "aee_lk" },
+	{ 0x88800000UL, "/data/local/tmp/probe_bl31.bin",     0x2000, 0xBBBBBBBB, "BL31"   },
+	{ 0xbfc00000UL, "/data/local/tmp/probe_atflog.bin",   0x2000, 0xCCCCCCCC, "atf-log"},
+	{ 0x8bc00000UL, "/data/local/tmp/probe_8bc.bin",      0x10000, 0xDEADBEEF, "met"    },
+	{ 0xaec30000UL, "/data/local/tmp/probe_aec30.bin",    0x2000, 0xAEC30001, "pstore" },
 };
 
 struct kfn {
@@ -149,12 +155,14 @@ static void scan_range(const struct kfn *k)
 DALI_NOCFI
 static int dump_one(const struct kfn *k, const struct target *t)
 {
-	static const char hdr[] = "DALIPROBE3";
 	void *va, *fp;
+	unsigned long sz = t->size ? t->size : PA_SIZE;
 	ssize_t n;
 	loff_t pos = 0;
+	char hdr[96];
+	int hl;
 
-	va = k->map((phys_addr_t)t->pa, (size_t)PA_SIZE, PAGE_KERNEL);
+	va = k->map((phys_addr_t)t->pa, sz, PAGE_KERNEL);
 	if (!va)
 		return -ENOMEM;
 
@@ -164,8 +172,9 @@ static int dump_one(const struct kfn *k, const struct target *t)
 		return (int)(long)fp;
 	}
 
-	k->write(fp, hdr, sizeof(hdr) - 1, &pos);
-	n = k->write(fp, va, (size_t)PA_SIZE, &pos);
+	hl = scnprintf(hdr, sizeof(hdr), "DALIPROBE3 %s pa=%#lx sz=%#lx ", t->name, t->pa, sz);
+	k->write(fp, hdr, hl, &pos);
+	n = k->write(fp, va, (size_t)sz, &pos);
 	k->close(fp, NULL);
 	k->unmap(va);
 
@@ -178,24 +187,26 @@ static int mark_one(const struct kfn *k, const struct target *t)
 {
 	void *va, *fp;
 	u32 *p;
-	unsigned long off;
+	unsigned long off, sz = t->size ? t->size : PA_SIZE;
+	u32 mk = t->mark ? t->mark : (u32)WR_MAGIC;
 	loff_t pos = 0;
-	char buf[64];
+	char buf[96];
 	int len;
 
-	va = k->map((phys_addr_t)t->pa, (size_t)PA_SIZE, PAGE_KERNEL);
+	va = k->map((phys_addr_t)t->pa, sz, PAGE_KERNEL);
 	if (!va)
 		return -ENOMEM;
 
 	p = (u32 *)va;
-	for (off = 0; off < PA_SIZE; off += 0x1000) {
-		p[off / 4] = (u32)WR_MAGIC;
-		p[(off + 0x1000) / 4 - 1] = ~(u32)WR_MAGIC;
+	for (off = 0; off < sz; off += 0x1000) {
+		unsigned long end = (off + 0x1000 <= sz) ? off + 0x1000 : sz;
+		p[off / 4] = mk;
+		p[end / 4 - 1] = ~mk;
 	}
 
 	/* 立刻回读校验，确认写入真的落到 DRAM 而不是被丢掉 */
-	len = scnprintf(buf, sizeof(buf), "write %#lx: [0]=%#x last=%#x\n",
-			t->pa, p[0], p[(PA_SIZE / 4) - 1]);
+	len = scnprintf(buf, sizeof(buf), "write %s %#lx: [0]=%#x last=%#x\n",
+			t->name, t->pa, p[0], p[sz / 4 - 1]);
 
 	fp = k->open("/data/local/tmp/probe_write.log",
 		     O_WRONLY | O_CREAT | O_APPEND, 0644);
@@ -226,9 +237,20 @@ static int __init daliprobe_init(void)
 	k.close  = (filp_close_t)p_filp_close;
 	k.write  = (kernel_write_t)p_kernel_write;
 
+	/* p_target 指定只处理第几个目标（1 起），0 = 全部；逐个 insmod 可隔离 fault */
 	for (i = 0; i < ARRAY_SIZE(targets); i++) {
-		int r = p_write ? mark_one(&k, &targets[i])
-				: dump_one(&k, &targets[i]);
+		int r;
+
+		if (p_target && (unsigned)i != p_target - 1)
+			continue;
+		r = p_write ? mark_one(&k, &targets[i])
+			    : dump_one(&k, &targets[i]);
+		if (p_target) {
+			pr_info("daliprobe: %s %s -> %d\n",
+				targets[i].name, p_write ? "write" : "dump", r);
+			ret = r;
+			break;
+		}
 		if (r)
 			ret = r;
 	}
