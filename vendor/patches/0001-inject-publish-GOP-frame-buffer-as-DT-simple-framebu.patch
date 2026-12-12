@@ -1,7 +1,7 @@
 From 1dc2e8a6437f2093b839412538c204ae5d28922e Mon Sep 17 00:00:00 2001
 From: minis <a@b>
 Date: Sun, 13 Dec 2026 00:17:56 +0800
-Subject: [PATCH] inject: publish GOP frame buffer as DT simple-framebuffer
+Subject: [PATCH 1/2] inject: publish GOP frame buffer as DT simple-framebuffer
 
 arm64 has no screen_info, so a chain-loaded kernel finds no scanout buffer:
 simpledrm never probes, fbcon never binds, and the boot is silent even when
@@ -158,6 +158,3 @@ index 08f07b8..6a93c04 100644
      FdtPack (Tree);
      Status = gBS->InstallConfigurationTable (&gFdtTableGuid, Tree);
    }
--- 
-2.47.3
-

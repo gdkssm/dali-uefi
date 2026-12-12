@@ -1,0 +1,165 @@
+From 233362a0b2365be12a1e300431fa8d4c8e754347 Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Sun, 13 Dec 2026 00:35:42 +0800
+Subject: [PATCH 2/2] ui: draw pre-boot traces on the GOP panel
+
+ConOut and the serial log are both invisible on dali, so a payload that dies
+without output left nothing to look at. Add UniXNUUiBootLine() and use it for
+GOP mode/format, simple-framebuffer injection result and the StartImage marker.
+---
+ package/UniXNUPkg/Library/UniXNULib/Boot.c    |  1 +
+ package/UniXNUPkg/Library/UniXNULib/Inject.c  | 18 ++++++++
+ .../UniXNUPkg/Library/UniXNULib/Internal.h    | 13 ++++++
+ package/UniXNUPkg/Library/UniXNULib/Ui.c      | 44 +++++++++++++++++++
+ 4 files changed, 76 insertions(+)
+
+diff --git a/package/UniXNUPkg/Library/UniXNULib/Boot.c b/package/UniXNUPkg/Library/UniXNULib/Boot.c
+index 4b1e737..d99a3b0 100644
+--- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
+@@ -197,6 +197,7 @@ UniXNUBootEntry (
+   }
+ 
+   UniXNULog ("boot: starting %s", Entry->Path);
++  UniXNUUiBootLine (2, "boot: StartImage -> kernel");
+   ExitData     = NULL;
+   ExitDataSize = 0;
+   Status       = gBS->StartImage (Image, &ExitDataSize, &ExitData);
+diff --git a/package/UniXNUPkg/Library/UniXNULib/Inject.c b/package/UniXNUPkg/Library/UniXNULib/Inject.c
+index 6a93c04..15cfc85 100644
+--- a/package/UniXNUPkg/Library/UniXNULib/Inject.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Inject.c
+@@ -378,11 +378,13 @@ InjectSimpleFramebuffer (
+   UINT32                             Base;
+   INT32                              Offset;
+   INT32                              Result;
++  CHAR8                              Trace[80];
+ 
+   if (EFI_ERROR (gBS->LocateProtocol (&gEfiGraphicsOutputProtocolGuid, NULL, (VOID **)&Gop)) ||
+       (Gop->Mode == NULL) || (Gop->Mode->Info == NULL))
+   {
+     UniXNULog ("fb: no GOP, simple-framebuffer not injected");
++    UniXNUUiBootLine (0, "fb: NO GOP");
+     return EFI_NOT_FOUND;
+   }
+ 
+@@ -400,6 +402,8 @@ InjectSimpleFramebuffer (
+       // describe the buffer wrongly.
+       //
+       UniXNULog ("fb: unsupported pixel format %u, not injected", (UINT32)Info->PixelFormat);
++      AsciiSPrint (Trace, sizeof (Trace), "fb: fmt %u unsupported", (UINT32)Info->PixelFormat);
++      UniXNUUiBootLine (0, Trace);
+       return EFI_UNSUPPORTED;
+   }
+ 
+@@ -420,6 +424,18 @@ InjectSimpleFramebuffer (
+     (UINT32)Size
+     );
+ 
++  AsciiSPrint (
++    Trace,
++    sizeof (Trace),
++    "fb: 0x%x %ux%u fmt %u stride %u",
++    Base,
++    (UINT32)Info->HorizontalResolution,
++    (UINT32)Info->VerticalResolution,
++    (UINT32)Info->PixelFormat,
++    Stride
++    );
++  UniXNUUiBootLine (0, Trace);
++
+   Offset = EnsureNode (Fdt, "/framebuffer");
+   if (Offset < 0) {
+     return EFI_PROTOCOL_ERROR;
+@@ -460,10 +476,12 @@ InjectSimpleFramebuffer (
+   }
+ 
+   UniXNULog ("fb: simple-framebuffer node installed");
++  UniXNUUiBootLine (1, "dt: simple-framebuffer OK");
+   return EFI_SUCCESS;
+ 
+ Failed:
+   UniXNULog ("fb: cannot install simple-framebuffer: %a", FdtStrerror (Result));
++  UniXNUUiBootLine (1, "dt: simple-framebuffer FAILED");
+   return EFI_PROTOCOL_ERROR;
+ }
+ 
+diff --git a/package/UniXNUPkg/Library/UniXNULib/Internal.h b/package/UniXNUPkg/Library/UniXNULib/Internal.h
+index 71aa4b8..8a14ba9 100644
+--- a/package/UniXNUPkg/Library/UniXNULib/Internal.h
++++ b/package/UniXNUPkg/Library/UniXNULib/Internal.h
+@@ -543,6 +543,19 @@ UniXNUUiDrawFrame (
+   IN UNIXNU_CONFIG  *Config
+   );
+ 
++/**
++  Draw one ASCII line on the boot panel, above the menu chrome. Leaves it on
++  screen so that a payload which dies without output still leaves a trace.
++
++  @param[in] Line   Zero-based line index counted from the top left corner.
++  @param[in] Ascii  NUL terminated ASCII text.
++**/
++VOID
++UniXNUUiBootLine (
++  IN UINTN        Line,
++  IN CONST CHAR8  *Ascii
++  );
++
+ VOID
+ UniXNUUiDrawEntry (
+   IN UNIXNU_UI      *Ui,
+diff --git a/package/UniXNUPkg/Library/UniXNULib/Ui.c b/package/UniXNUPkg/Library/UniXNULib/Ui.c
+index d4599b7..25f5960 100644
+--- a/package/UniXNUPkg/Library/UniXNULib/Ui.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Ui.c
+@@ -693,6 +693,50 @@ UniXNUUiInit (
+   } else {
+     UniXNULog ("ui: headless (no GOP, no text console)");
+   }
++
++  mBootUi = Ui;
++}
++
++//
++// Screen-visible boot trace. The firmware console (ConOut) and the serial log
++// are both invisible to a person holding the phone, so the last thing drawn on
++// the panel before the payload starts is often the only evidence left after a
++// silent crash. Keep it in the graphics mode only: it draws on the same GOP
++// surface the menu uses.
++//
++STATIC UNIXNU_UI  *mBootUi = NULL;
++
++VOID
++UniXNUUiBootLine (
++  IN UINTN        Line,
++  IN CONST CHAR8  *Ascii
++  )
++{
++  CHAR16  Text[128];
++  UINTN   Index;
++  UINTN   Y;
++
++  if ((mBootUi == NULL) || (mBootUi->Mode != UniXNUUiGraphics)) {
++    return;
++  }
++
++  for (Index = 0; (Ascii[Index] != '\0') && (Index + 1 < ARRAY_SIZE (Text)); Index++) {
++    Text[Index] = (CHAR16)(UINT8)Ascii[Index];
++  }
++
++  Text[Index] = L'\0';
++
++  Y = 8 + Line * (UNIXNU_GLYPH_HEIGHT * mBootUi->Scale + 6);
++  DrawText (
++    mBootUi,
++    8,
++    Y,
++    Text,
++    mBootUi->Scale,
++    mError,
++    mBackground,
++    mBootUi->Width
++    );
+ }
+ 
+ VOID
