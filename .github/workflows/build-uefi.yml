@@ -91,15 +91,17 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
+          # 用 patch(1) 而不是 git apply：源码缓存恢复出来的树 index 与工作区
+          # 不一致（缓存不含完整 .git 状态），git apply 会报 "does not match index"。
           for P in "$GITHUB_WORKSPACE"/src/vendor/patches/*.patch; do
             echo "--- $(basename "$P")"
-            if git -C UniXNU apply --reverse --check "$P" 2>/dev/null; then
+            if patch -p1 -d UniXNU -R --dry-run -s -f -i "$P" >/dev/null 2>&1; then
               echo "already applied, skipping"
             else
-              git -C UniXNU apply --index "$P"
+              patch -p1 -d UniXNU -s -i "$P"
             fi
           done
-          git -C UniXNU --no-pager diff --stat HEAD
+          rg -c 'simple-framebuffer|UniXNUUiBootLine' UniXNU/package/UniXNUPkg/Library/UniXNULib/*.c || true
 
       # 2) pip / stuart 工具链缓存：Mu_Basecore 的 pip 依赖装一次够
       - name: cache pip+stuart
