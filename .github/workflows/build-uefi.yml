@@ -53,7 +53,9 @@ jobs:
           cd uefi
           git rev-parse HEAD
           test "$(git rev-parse HEAD)" = '${{ inputs.uefi_commit }}' || { echo "HEAD mismatch"; exit 1; }
-          git submodule status --recursive | head -20
+          git submodule status --recursive > /tmp/substat.txt || true
+          head -20 /tmp/substat.txt
+          grep -c '^-' /tmp/substat.txt && exit 1 || echo 'all submodules present'
           ls BootShim build_uefi.py Resources/Configs/dali.toml >/dev/null
           test -d ../UniXNU/drivers/NativeMetal/Include -o -d ../UniXNU/drivers/NativeMetal/inc || echo 'warn: NativeMetal layout?'
           test -d ../UniXNU/package && test -d ../UniXNU/drivers/DarwinBoot || { echo "UniXNU layout missing"; exit 1; }
@@ -83,7 +85,8 @@ jobs:
         run: |
           set -euo pipefail
           cd uefi
-          CI_BUILD=true bash setup_env.sh -p apt 2>&1 | tail -20
+          CI_BUILD=true bash setup_env.sh -p apt > /tmp/setup.log 2>&1 || { tail -40 /tmp/setup.log; exit 1; }
+          tail -20 /tmp/setup.log
 
       # 3) 构建目录缓存：Build/ 里的 .o 增量可用，换板配置时靠 restore-keys 兜底
       - name: restore build cache
@@ -105,7 +108,8 @@ jobs:
           export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu-
           export WORKSPACE="$PWD"
           export PACKAGES_PATH="$PWD"
-          python3 build_uefi.py -d dali -r DEBUG -c 2>&1 | tail -80
+          python3 build_uefi.py -d dali -r DEBUG -c > /tmp/build.log 2>&1 || { tail -80 /tmp/build.log; exit 1; }
+          tail -40 /tmp/build.log
           echo '--- artifacts ---'
           ls -l Mu-dali* Build/daliPkg/DEBUG_CLANGPDB/*.fd 2>/dev/null || true
 
