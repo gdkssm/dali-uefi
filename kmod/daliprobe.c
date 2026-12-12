@@ -135,6 +135,21 @@ static void scan_range(const struct kfn *k)
 		if (!va)
 			continue;
 		mapped++;
+		/* 前 16 个字无条件记录：ioremap no-map 段能不能读、开头是
+		 * 什么内容，都靠这一段取证（p_scan_len 给 64 就够）。
+		 * kernel_write 会推进 *pos，所以一个窗口只拼一次、只写一次。 */
+		{
+			u32 k16 = (n / 4) < 16 ? (n / 4) : 16, q;
+			int off2 = 0;
+
+			off2 += scnprintf(line + off2, sizeof(line) - off2,
+					  "RAW %#lx:", pa);
+			for (q = 0; q < k16 && off2 < (int)sizeof(line) - 12; q++)
+				off2 += scnprintf(line + off2, sizeof(line) - off2,
+						  " %08x", ((u32 *)va)[q]);
+			off2 += scnprintf(line + off2, sizeof(line) - off2, "\n");
+			k->write(fp, line, off2, &pos);
+		}
 		w = (u32 *)va;
 		end = (u32 *)((char *)va + n - 4);
 		for (; w <= end; w++) {
