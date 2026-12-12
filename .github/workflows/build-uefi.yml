@@ -8,6 +8,16 @@ on:
       unixnu_commit:
         description: 'UniXNU commit (board.toml pin)'
         default: 'eeb1a1f24cd0f2133b45eb831cfbac1e0091edc7'
+      payload:
+        description: 'payload 卷内容：uefi-test=原样(Hello/Sample)；linux=d 系列，内嵌主线内核 Image'
+        required: false
+        default: 'uefi-test'
+        type: choice
+        options: ['uefi-test', 'linux']
+      kernel_run:
+        description: 'kernel_run（payload=linux 时必填）：build-mainline 的 run id，从该 run 取 Image'
+        required: false
+        default: ''
 
 jobs:
   uefi:
@@ -112,6 +122,21 @@ jobs:
 
       # 3.5) payload 必须先出：dali.dsc 把 out/payload.img 当二进制 blob 引用，
       #      build-dali.sh 的真实流程 = UniXNU package -> DarwinBoot -> make_payload -> build_uefi
+      - name: fetch kernel Image from mainline run (payload=linux)
+        if: inputs.payload == 'linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "${{ inputs.kernel_run }}" || { echo "kernel_run 未填，payload=linux 需要它"; exit 1; }
+          rm -rf /tmp/kdl && mkdir -p /tmp/kdl
+          gh run download "${{ inputs.kernel_run }}" -R "${{ github.repository }}" -p 'mainline-Image*' -D /tmp/kdl
+          IMG=$(find /tmp/kdl -type f -name Image | head -1)
+          test -s "$IMG" || { echo "artifact 里没有 Image：" ; find /tmp/kdl -type f | head; exit 1; }
+          cp "$IMG" /tmp/Image-d1
+          ls -l /tmp/Image-d1
+          head -c 64 /tmp/Image-d1 | od -An -c | head -3
+
       - name: build UniXNU payload (package + DarwinBoot + make_payload)
         run: |
           set -euo pipefail
@@ -125,11 +150,22 @@ jobs:
           UNIXNU_EDK2="$PWD/Mu_Basecore" TARGET=DEBUG \
             bash ../UniXNU/scripts/build-darwinboot.sh > out/logs/darwinboot.log 2>&1 || { tail -40 out/logs/darwinboot.log; exit 1; }
           echo '--- make_payload'
-          python3 tools/make_payload.py \
-            --config ../UniXNU-Dali/package/unixnu-uefi-test.toml \
-            --efi-dir "$PWD/out/package/Build/Out/AARCH64-DEBUG" \
-            --output "$PWD/out/payload.img" \
-            --watchdog-timeout-seconds 31 --auto-fastboot > /tmp/pl.log 2>&1 || { tail -40 /tmp/pl.log; exit 1; }
+          if [ "${{ inputs.payload }}" = "linux" ]; then
+            KIMG=/tmp/Image-d1
+            test -s "$KIMG" || { echo "内核 Image 缺失（payload=linux 需要 kernel_run）"; exit 1; }
+            python3 "$GITHUB_WORKSPACE/src/uefi/make_payload_d.py" \
+              --config "$GITHUB_WORKSPACE/src/uefi/unixnu_d1.toml" \
+              --kernel "$KIMG" \
+              --efi-dir "$PWD/out/package/Build/Out/AARCH64-DEBUG" \
+              --size-mib 32 \
+              --output "$PWD/out/payload.img" > /tmp/pl.log 2>&1 || { tail -40 /tmp/pl.log; exit 1; }
+          else
+            python3 tools/make_payload.py \
+              --config ../UniXNU-Dali/package/unixnu-uefi-test.toml \
+              --efi-dir "$PWD/out/package/Build/Out/AARCH64-DEBUG" \
+              --output "$PWD/out/payload.img" \
+              --watchdog-timeout-seconds 31 --auto-fastboot > /tmp/pl.log 2>&1 || { tail -40 /tmp/pl.log; exit 1; }
+          fi
           ls -l out/payload.img
 
       - name: build dali FV + boot image (DEBUG_CLANGPDB)

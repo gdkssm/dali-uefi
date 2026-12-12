@@ -1,0 +1,27 @@
+version = 1
+
+# d1：UniXNU 直接 chain-load 主线内核（EFI stub）。
+# 之前 LK 直启内核 30 多次全都读不到任何痕迹，这条路把"看不见"变成"屏幕直接出字"：
+# EFI stub 通过 LoadImage 启动，framebuffer 由固件交下来，simpledrm + fbcon 上屏。
+
+[boot]
+timeout = 3
+default = "linux"
+rotate = 0
+
+[ui]
+title = "Dali d1 - mainline Linux"
+
+[[entry]]
+id = "linux"
+title = "Mainline Linux 7.3 (EFI stub)"
+type = "linux"
+path = "Payloads/Image"
+dtb = "firmware"
+args = "console=tty0 earlycon loglevel=8 ignore_loglevel nokaslr ramoops.mem_address=0xaec00000 ramoops.mem_size=0x410000 ramoops.console_size=0x200000 ramoops.record_size=0x100000 ramoops.pmsg_size=0x10000"
+
+[[entry]]
+id = "exit"
+title = "Return to firmware diagnostics"
+type = "action"
+action = "exit"
