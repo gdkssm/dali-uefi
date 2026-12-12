@@ -8,7 +8,8 @@
 // 函数地址一律由 insmod 时传入（KASLR 每次开机都变，写死必炸）：
 //   K=/proc/kallsyms
 //   ksud insmod daliprobe.ko p_write=1 \
-//     p_ioremap_prot=0x$(grep -w ioremap_prot $K | cut -d' ' -f1) \
+//     p_ioremap=0x$(grep -w ioremap $K | cut -d' ' -f1) \        <-- v6 读路径必需
+//     p_ioremap_prot=0x$(grep -w ioremap_prot $K | cut -d' ' -f1) \  <-- 仅写路径
 //     p_iounmap=0x$(grep -w iounmap $K | cut -d' ' -f1) \
 //     p_filp_open=0x$(grep -w filp_open $K | cut -d' ' -f1) \
 //     p_filp_close=0x$(grep -w filp_close $K | cut -d' ' -f1) \
@@ -31,6 +32,12 @@
  * 这里对做完间接调用的函数关掉 kcfi 插桩，ABI 本身是一致的。 */
 #define DALI_NOCFI __attribute__((no_sanitize("kcfi")))
 typedef void *(*ioremap_prot_t)(phys_addr_t, size_t, pgprot_t);
+/* v6: 读路径必须先把 PA 映射成内核 VA。历史版本把 PA 直接当指针交给
+ * copy_from_kernel_nofault —— 在 arm64 上 0x80000000 这类值根本不在内核
+ * VA 空间（是用户态地址），cfkn 每次都在 do_page_fault 里返回 -EFAULT，
+ * 于是所有 dump 都"不可读"，物理内存路线因此被判死。改用 ioremap 建映射、
+ * 再对映射出来的 VA 做 cfkn（保留 fault 安全），才是能读到 reserved 段的做法。 */
+typedef void *(*ioremap_t)(phys_addr_t, size_t);
 typedef void  (*iounmap_t)(const void *);
 typedef void *(*filp_open_t)(const char *, int, umode_t);
 typedef int   (*filp_close_t)(void *, void *);
@@ -41,6 +48,7 @@ typedef ssize_t (*kernel_write_t)(void *, const void *, size_t, loff_t *);
  * 而不是像裸解引用那样直接 oops → ipanic。所有读都必须走它。 */
 typedef int (*cfkn_t)(void *, const void *, size_t);
 
+static unsigned long p_ioremap;
 static unsigned long p_ioremap_prot;
 static unsigned long p_iounmap;
 static unsigned long p_filp_open;
@@ -49,6 +57,7 @@ static unsigned long p_kernel_write;
 static unsigned long p_cfkn;
 static int p_write;
 static int p_target;
+module_param(p_ioremap,      ulong, 0444);
 module_param(p_ioremap_prot, ulong, 0444);
 module_param(p_iounmap,       ulong, 0444);
 module_param(p_filp_open,     ulong, 0444);
@@ -93,17 +102,34 @@ static const struct target targets[] = {
 	/* { 0xaec30000UL, "/data/local/tmp/probe_aec30.bin",    0x2000, 0xAEC30001, "pstore" }, */
 	/* { 0xef800000UL, "/data/local/tmp/probe_dfdsoc.bin",   0x2000, 0xEEEEEEEE, "dfdsoc" }, */
 	/* { 0xa5000000UL, ... }, { 0xb4000000UL, ... }, { 0xbf000000UL, ... }, */
-	/* { 0x47ffb0000UL, ... }, */
+	/* v6: 唯一启用的目标 —— MTK log_store（LK 的 bootloader 日志区，
+	 * 256 KB，位于 4 GB 以上，必须靠 ioremap 才能读到）。 */
+	{ 0x47ffb0000UL, "/data/local/tmp/probe_logstore.bin", 0x40000, 0x11111111, "logstore" },
 };
 
 struct kfn {
-	ioremap_prot_t  map;
+	ioremap_t       map;	/* ioremap(pa, sz)：读路径唯一入口 */
+	ioremap_prot_t  map_prot;	/* 仅 mark_one 用（写路径） */
 	iounmap_t       unmap;
 	filp_open_t     open;
 	filp_close_t    close;
 	kernel_write_t  write;
 	cfkn_t          cfkn;	/* copy_from_kernel_nofault：唯一允许的读手段 */
 };
+
+/* PA -> 内核 VA。PA 未页对齐时返回带偏移的 VA，调用方按原 PA 计算偏移。 */
+DALI_NOCFI
+static void *map_pa(const struct kfn *k, unsigned long pa, unsigned long sz)
+{
+	unsigned long base = pa & ~0xFFFUL;
+	unsigned long off  = pa - base;
+	void *va;
+
+	if (!k->map)
+		return NULL;
+	va = k->map((phys_addr_t)base, sz + off);
+	return va ? (void *)((char *)va + off) : NULL;
+}
 
 
 #define M_ALDS 0x53444c41U	/* "ALDS" */
@@ -137,6 +163,7 @@ static void scan_range(const struct kfn *k)
 		size_t hz, q;
 		int off2 = 0;
 		u32 i;
+		void *va;
 
 		if (n > SCAN_CHUNK)
 			n = SCAN_CHUNK;
@@ -145,8 +172,13 @@ static void scan_range(const struct kfn *k)
 		 * fault（ISS=0xf）→ ipanic。cfkn 走异常表，读不通返回 -EFAULT，
 		 * 内核毫发无伤。这一条就是「加载就 panic」的修复点。 */
 		hz = (n < sizeof(head)) ? (size_t)n : sizeof(head);
-		if (k->cfkn(head, (const void *)(uintptr_t)pa, hz))
+		/* v6: PA 先 ioremap 成内核 VA，再对 VA 做 cfkn。 */
+		va = map_pa(k, pa, n);
+		if (!va || k->cfkn(head, va, hz)) {
+			if (va)
+				k->unmap(va);
 			continue;
+		}
 		mapped++;
 
 		off2 += scnprintf(line + off2, sizeof(line) - off2,
@@ -164,12 +196,12 @@ static void scan_range(const struct kfn *k)
 			u32 idx = 0;
 			int has_idx = 0;
 
-			if (k->cfkn(&v, (const void *)(uintptr_t)(pa + i), 4))
+			if (k->cfkn(&v, (const char *)va + i, 4))
 				break;	/* 本窗后半段读不通，放弃剩下的 */
 			if (v == M_ALDS) {
 				tag = "ALDS";
 				if (!k->cfkn(&idx,
-					     (const void *)(uintptr_t)(pa + i + 4), 4))
+					     (const char *)va + i + 4, 4))
 					has_idx = 1;
 			} else if (v == M_ALDE) {
 				tag = "ALDE";
@@ -189,6 +221,7 @@ static void scan_range(const struct kfn *k)
 			k->write(fp, line, len, &pos);
 			hit++;
 		}
+		k->unmap(va);
 		chunks++;
 	}
 
@@ -204,6 +237,7 @@ static void scan_range(const struct kfn *k)
  * 读不到的段落写成 0 并在头部记 fail 数。 */
 #define DUMP_CHUNK 0x1000UL
 
+DALI_NOCFI
 static int dump_one(const struct kfn *k, const struct target *t)
 {
 	void *fp;
@@ -213,40 +247,44 @@ static int dump_one(const struct kfn *k, const struct target *t)
 	loff_t pos = 0;
 	char hdr[128];
 	int hl;
+	void *va;
+	u32 first;
 
 	fp = k->open(t->path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	if ((unsigned long)fp > (unsigned long)-4096UL)
 		return (int)(long)fp;
 
-	/* 先探首 4 字节，整块不可读就直接记一行失败退出，不写空文件 */
-	{
-		u32 first;
-
-		if (k->cfkn(&first, (const void *)(uintptr_t)t->pa, 4)) {
-			hl = scnprintf(hdr, sizeof(hdr),
-				       "DALIPROBE3 %s pa=%#lx sz=%#lx UNREADABLE\n",
-				       t->name, t->pa, sz);
-			k->write(fp, hdr, hl, &pos);
-			k->close(fp, NULL);
-			return -EFAULT;
-		}
+	/* v6: 整块 ioremap 一次，之后所有读都针对 VA（cfkn 仍然兜 fault）。
+	 * 老版本把 PA 直接当指针，arm64 上必 EFAULT，等于从没读过。 */
+	va = map_pa(k, t->pa, sz);
+	if (!va || k->cfkn(&first, va, 4)) {
 		hl = scnprintf(hdr, sizeof(hdr),
-			       "DALIPROBE3 %s pa=%#lx sz=%#lx first=%#x ",
-			       t->name, t->pa, sz, first);
+			       "DALIPROBE3 %s pa=%#lx sz=%#lx %s\n",
+			       t->name, t->pa, sz,
+			       va ? "UNREADABLE" : "IOMAP_FAIL");
 		k->write(fp, hdr, hl, &pos);
+		k->close(fp, NULL);
+		if (va)
+			k->unmap(va);
+		return -EFAULT;
 	}
+	hl = scnprintf(hdr, sizeof(hdr),
+		       "DALIPROBE3 %s pa=%#lx sz=%#lx first=%#x ",
+		       t->name, t->pa, sz, first);
+	k->write(fp, hdr, hl, &pos);
 
 	for (off = 0; off < sz; off += DUMP_CHUNK) {
 		unsigned long n = sz - off;
 
 		if (n > DUMP_CHUNK)
 			n = DUMP_CHUNK;
-		if (k->cfkn(buf, (const void *)(uintptr_t)(t->pa + off), n)) {
+		if (k->cfkn(buf, (const char *)va + off, n)) {
 			memset(buf, 0, n);
 			bad++;
 		}
 		k->write(fp, buf, n, &pos);
 	}
+	k->unmap(va);
 
 	/* 头部行收尾：把 bad 计数补在 "first=..." 后面同一行 */
 	hl = scnprintf(hdr, sizeof(hdr), "bad=%lu/%lu\n",
@@ -269,22 +307,26 @@ static int mark_one(const struct kfn *k, const struct target *t)
 	char buf[128];
 	int len;
 
-	/* 写前逐页 cfkn 预检：读不通的页一律不写。向 no-map / secure 页写
+	/* v6: 先建映射，再对 VA 逐页 cfkn 预检 —— PA 当指针在 arm64 上恒
+	 * EFAULT，老写法会让"预检"永远认为首页不可读。 */
+	va = k->map_prot((phys_addr_t)t->pa, sz, PAGE_KERNEL);
+	if (!va)
+		return -ENOMEM;
+
+	/* 写前逐页预检：读不通的页一律不写。向 no-map / secure 页写
 	 * 同样触发 permission fault，那才是真正没法救的 panic。 */
 	for (off = 0; off < sz; off += 0x1000) {
 		u32 probe;
 
-		if (k->cfkn(&probe, (const void *)(uintptr_t)(t->pa + off), 4))
+		if (k->cfkn(&probe, (const char *)va + off, 4))
 			break;
 	}
-	if (off == 0)		/* 首页就不可读：整块放弃 */
+	if (off == 0) {		/* 首页就不可读：整块放弃 */
+		k->unmap(va);
 		return -EFAULT;
+	}
 	if (off < sz)
 		sz = off;	/* 只写到第一个不可读页之前 */
-
-	va = k->map((phys_addr_t)t->pa, sz, PAGE_KERNEL);
-	if (!va)
-		return -ENOMEM;
 
 	p = (u32 *)va;
 	for (off = 0; off < sz; off += 0x1000) {
@@ -295,8 +337,8 @@ static int mark_one(const struct kfn *k, const struct target *t)
 		wrote++;
 	}
 
-	/* 回读也走 cfkn，不裸解引用 */
-	(void)k->cfkn(&rb, (const void *)(uintptr_t)t->pa, 4);
+	/* 回读也走 cfkn，不裸解引用（写前 sz 可能被截短，va 仍有效） */
+	(void)k->cfkn(&rb, va, 4);
 	len = scnprintf(buf, sizeof(buf),
 			"write %s %#lx: pages=%lu first=%#x expect=%#x\n",
 			t->name, t->pa, wrote, rb, mk);
@@ -317,14 +359,15 @@ static int __init daliprobe_init(void)
 	struct kfn k;
 	int i, ret = 0;
 
-	if (!p_ioremap_prot || !p_iounmap || !p_filp_open ||
+	if (!p_ioremap || !p_iounmap || !p_filp_open ||
 	    !p_filp_close || !p_kernel_write || !p_cfkn) {
 		pr_err("daliprobe: 缺少符号地址参数，请从 /proc/kallsyms 取值后"
 		       "用 p_xxx=0x... 传入\n");
 		return -EINVAL;
 	}
 
-	k.map    = (ioremap_prot_t)p_ioremap_prot;
+	k.map      = (ioremap_t)p_ioremap;
+	k.map_prot = (ioremap_prot_t)p_ioremap_prot;
 	k.unmap  = (iounmap_t)p_iounmap;
 	k.open   = (filp_open_t)p_filp_open;
 	k.close  = (filp_close_t)p_filp_close;
