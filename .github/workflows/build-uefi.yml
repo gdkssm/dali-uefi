@@ -37,7 +37,14 @@ jobs:
           git clone https://github.com/localhosts-A/UniXNU UniXNU
           git -C UniXNU fetch origin '${{ inputs.unixnu_commit }}'
           git -C UniXNU checkout '${{ inputs.unixnu_commit }}'
-          git -C UniXNU submodule update --init --recursive
+          # 坑：UniXNU 把 drivers/NativeMetal 钉在 c6d29ca，该 commit 上游已被 force-push 抹掉
+          # （"upload-pack: not our ref"）→ 跳过它，单独取 main 最新
+          git -C UniXNU -c submodule.drivers/NativeMetal.update=none submodule update --init --recursive --jobs 4
+          git clone https://github.com/UniXNU/NativeMetal.git UniXNU/drivers/NativeMetal
+          git -C UniXNU/drivers/NativeMetal checkout -q main
+          git -C UniXNU/drivers/NativeMetal log --oneline -1
+          echo '--- submodule 完整性'
+          git -C UniXNU submodule status --recursive | grep -c '^-' || echo 'all present'
           git clone https://github.com/localhosts-A/UniXNU-Dali UniXNU-Dali
 
       - name: verify sources
@@ -48,6 +55,7 @@ jobs:
           test "$(git rev-parse HEAD)" = '${{ inputs.uefi_commit }}' || { echo "HEAD mismatch"; exit 1; }
           git submodule status --recursive | head -20
           ls BootShim build_uefi.py Resources/Configs/dali.toml >/dev/null
+          test -d ../UniXNU/drivers/NativeMetal/Include -o -d ../UniXNU/drivers/NativeMetal/inc || echo 'warn: NativeMetal layout?'
           test -d ../UniXNU/package && test -d ../UniXNU/drivers/DarwinBoot || { echo "UniXNU layout missing"; exit 1; }
 
       - name: save source cache
