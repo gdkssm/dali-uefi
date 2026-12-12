@@ -179,7 +179,7 @@ jobs:
           export ARCH=arm64
           cp arch/arm64/configs/defconfig out.config
           sed -e "s#^CONFIG_ARM64_EMBEDDED_DTB_SOURCE=.*#CONFIG_ARM64_EMBEDDED_DTB_SOURCE=\"arch/arm64/boot/dts/mediatek/${{ inputs.dtb }}.dtb\"#" \
-              -e "s#^CONFIG_CMDLINE=.*#CONFIG_CMDLINE=\"console=tty0 ignore_loglevel no_console_suspend panic=0 nokaslr clk_ignore_unused pd_ignore_unused printk.devkmsg=on sysrq_always_enabled=1 log_buf_len=8M hung_task_panic=1 hung_task_timeout_secs=20 nmi_watchdog=1 softlockup_panic=1 hardlockup_panic=1 watchdog_thresh=5 ramoops.mem_address=0xaec00000 ramoops.mem_size=0x410000 ramoops.console_size=0x200000 ramoops.record_size=0x100000 ramoops.pmsg_size=0x10000\"#" \
+              -e "s#^CONFIG_CMDLINE=.*#CONFIG_CMDLINE=\"console=tty0 ignore_loglevel no_console_suspend panic=0 nokaslr lpj=4000000 clocksource=arch_sys_counter clk_ignore_unused pd_ignore_unused printk.devkmsg=on sysrq_always_enabled=1 log_buf_len=8M hung_task_panic=1 hung_task_timeout_secs=20 nmi_watchdog=1 softlockup_panic=1 hardlockup_panic=1 watchdog_thresh=5 ramoops.mem_address=0xaec00000 ramoops.mem_size=0x410000 ramoops.console_size=0x200000 ramoops.record_size=0x100000 ramoops.pmsg_size=0x10000\"#" \
               rmx6688.fragment > /tmp/frag.config
           # rdinit 由输入控制：/nope 时内核找不到 init，会主动 panic → pstore record 落盘（唯一能看见的黑盒通道）
           sed -i "s#^CONFIG_CMDLINE=\"\(.*\)\"\$#CONFIG_CMDLINE=\"\1 rdinit=${{ inputs.rdinit }}\"#" /tmp/frag.config
