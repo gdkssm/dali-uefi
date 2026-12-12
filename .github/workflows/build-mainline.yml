@@ -115,6 +115,7 @@ jobs:
           }
           run marks4     python3 "$P/patch-marks4.py"
           if [ "$SCATTER" = on ]; then run scatter python3 "$P/patch-scatter.py"; fi
+          # 注意：scatter 的 Q1 需要两遍汇编回填表地址，见 patch-scatter.sh（在 build 阶段执行）
           run stepmark   python3 "$P/patch-stepmark.py"
           run stepmarkproc python3 "$P/patch-stepmark-proc.py"
           run stepmarkmmu python3 "$P/patch-stepmark-mmu.py"
@@ -269,6 +270,11 @@ jobs:
           export CCACHE_SLOPPINESS=time_macros,include_file_ctime,include_file_mtime
           # 只编这一块板子的 dtb（make dtbs 会把 mediatek 全部 dtb 编一遍）
           make -j$(nproc) dtbs LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" 2>&1 | tail -20
+          # scatter: Q1 要写表物理地址，必须两遍汇编回填（见 patch-scatter.sh）
+          if [ "$SCATTER" = on ]; then
+            bash "$GITHUB_WORKSPACE/ours/.github/scripts/patch-scatter.sh" \
+              'make LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" arch/arm64/kernel/head.o'
+          fi
           ls -l arch/arm64/boot/dts/mediatek/${{ inputs.dtb }}.dtb
           set -o pipefail
           if ! make -j$(nproc) Image LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" > /tmp/b.log 2>&1; then
