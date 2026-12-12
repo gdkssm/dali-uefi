@@ -77,6 +77,7 @@ struct kfn {
 
 
 #define M_ALDS 0x53444c41U	/* "ALDS" */
+#define M_ALDE 0x45444c41U	/* "ALDE" entry 单点 */
 #define M_DBGC 0x43474244U	/* "DBGC" */
 #define M_1AAB 0x62616131U	/* "1aab" */
 
@@ -118,6 +119,7 @@ static void scan_range(const struct kfn *k)
 			const char *tag = NULL;
 
 			if (v == M_ALDS) tag = "ALDS";
+			else if (v == M_ALDE) tag = "ALDE";
 			else if (v == M_DBGC) tag = "DBGC";
 			else if (v == M_1AAB) tag = "1aab";
 			else continue;

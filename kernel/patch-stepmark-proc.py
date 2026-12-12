@@ -13,7 +13,7 @@
   S17 msr tcr_el1 之后
   S18 .Lskip_indirection 之后（覆盖 PIE / TCR2 分支）
 
-写点与 patch-stepmark.py 一致：0xAEC01000 起、步长 0x20000、15 份，"ALDS"+step。
+写点与 patch-stepmark.py 一致：0x8BC20000 起、步长 0x20000、15 份，"ALDS"+step。
 只用 x9/x11/x12/x13（该函数内均为 scratch，x15/x16/x17 = tcr2/tcr/mair 不动）。
 """
 import sys
@@ -22,8 +22,8 @@ PROC = 'arch/arm64/mm/proc.S'
 
 BODY = (
     "\t/* DALI STEPMARK %d */\n"
-    "\tmovz\tx9, #0x1000\n"
-    "\tmovk\tx9, #0xaec0, lsl #16\n"
+    "\tmovz\tx9, #0x0\n"
+    "\tmovk\tx9, #0x8bc2, lsl #16\n"
     "\tmovz\tw11, #0x4c41\n"
     "\tmovk\tw11, #0x5344, lsl #16\n"
     "\tmov\tw13, #%d\n"

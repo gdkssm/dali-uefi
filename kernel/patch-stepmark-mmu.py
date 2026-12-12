@@ -5,8 +5,8 @@ p231 实测 ALDS 最大 step=4 → __cpu_setup 已经正常返回（S4 在 __pri
 而 bl __cpu_setup 在它之前），mdscr 假说作废。真实源码里 __primary_switch 第一条就是
 bl __enable_mmu，所以死点落在 __enable_mmu 内部或 MMU 刚打开处。
 
-写点同 patch-stepmark.py：0xAEC01000 起、步长 0x20000、15 份，"ALDS"+step。
-⚠ 只能在 MMU 关时打点：MMU 一开，0xaec0xxxx 是物理地址而非内核 VA，str 会 fault。
+写点同 patch-stepmark.py：0x8BC20000 起、步长 0x20000、15 份，"ALDS"+step。
+⚠ 只能在 MMU 关时打点：MMU 一开，0x8bc2xxxx 是物理地址而非内核 VA，str 会 fault。
    所以最后一个点放在 set_sctlr_el1 之前（S24），再往后要看 marks4 的 idmap 通道。
 
   S20 __enable_mmu 入口
@@ -21,8 +21,8 @@ HEAD = 'arch/arm64/kernel/head.S'
 
 BODY = (
     "\t/* DALI STEPMARK %d */\n"
-    "\tmovz\tx9, #0x1000\n"
-    "\tmovk\tx9, #0xaec0, lsl #16\n"
+    "\tmovz\tx9, #0x0\n"
+    "\tmovk\tx9, #0x8bc2, lsl #16\n"
     "\tmovz\tw11, #0x4c41\n"
     "\tmovk\tw11, #0x5344, lsl #16\n"
     "\tmov\tw13, #%d\n"
