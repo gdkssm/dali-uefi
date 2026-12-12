@@ -72,20 +72,19 @@ struct target {
  * 候选全程 no-map 保留块：aee_lk 为首选，BL31/atf-log 是 secure 块，
  * 读优先、写前先确认读得通。 */
 static const struct target targets[] = {
-	{ 0xbe000000UL, "/data/local/tmp/probe_aee_lk.bin",   0x2000, 0xAAAAAAAA, "aee_lk" },
-	{ 0x88800000UL, "/data/local/tmp/probe_bl31.bin",     0x2000, 0xBBBBBBBB, "BL31"   },
-	{ 0xbfc00000UL, "/data/local/tmp/probe_atflog.bin",   0x2000, 0xCCCCCCCC, "atf-log"},
-	{ 0x8bc00000UL, "/data/local/tmp/probe_8bc.bin",      0x10000, 0xDEADBEEF, "met"    },
-	{ 0xaec30000UL, "/data/local/tmp/probe_aec30.bin",    0x2000, 0xAEC30001, "pstore" },
-	{ 0xef800000UL, "/data/local/tmp/probe_dfdsoc.bin",   0x2000, 0xEEEEEEEE, "dfdsoc" },
-	/* 普通 System RAM：验证「A 槽启动不 memset 的区」。
-	 * 三块各一个魔数，跨启动后看哪些留存。 */
-	{ 0xa5000000UL, "/data/local/tmp/probe_ram_a.bin",    0x1000, 0x52414d31, "ram_a" },
-	{ 0xb4000000UL, "/data/local/tmp/probe_ram_b.bin",    0x1000, 0x52414d32, "ram_b" },
-	{ 0xbf000000UL, "/data/local/tmp/probe_ram_c.bin",    0x1000, 0x52414d33, "ram_c" },
-	/* mblock-10-log_store: LK/PL 日志存储区，真机 reg 0x47ffb0000 size 0x40000。
-	 * 同一次 LK 运行里试 B 槽失败回 A 槽的全过程都该在这里。 */
-	{ 0x47ffb0000UL, "/data/local/tmp/probe_logstore.bin", 0x40000, 0x4c4f4753, "log_store" },
+	/* p241: 全部注释掉。这些旧目标（尤其 0xaec30000）在当前 GKI 里没有
+	 * 可读映射，ioremap 照样返回成功，直到真正解引用才炸 level-3
+	 * permission fault（ISS=0xf，pte=00600000aec30fc3），init_module
+	 * +0x470 直接 ipanic 重启。dump/mark 因此默认一个都不做，
+	 * 观测只走 p_scan_start/p_scan_len 的只读扫描路径。 */
+	/* { 0xbe000000UL, "/data/local/tmp/probe_aee_lk.bin",   0x2000, 0xAAAAAAAA, "aee_lk" }, */
+	/* { 0x88800000UL, "/data/local/tmp/probe_bl31.bin",     0x2000, 0xBBBBBBBB, "BL31"   }, */
+	/* { 0xbfc00000UL, "/data/local/tmp/probe_atflog.bin",   0x2000, 0xCCCCCCCC, "atf-log"}, */
+	/* { 0x8bc00000UL, "/data/local/tmp/probe_8bc.bin",      0x10000, 0xDEADBEEF, "met"    }, */
+	/* { 0xaec30000UL, "/data/local/tmp/probe_aec30.bin",    0x2000, 0xAEC30001, "pstore" }, */
+	/* { 0xef800000UL, "/data/local/tmp/probe_dfdsoc.bin",   0x2000, 0xEEEEEEEE, "dfdsoc" }, */
+	/* { 0xa5000000UL, ... }, { 0xb4000000UL, ... }, { 0xbf000000UL, ... }, */
+	/* { 0x47ffb0000UL, ... }, */
 };
 
 struct kfn {
@@ -267,8 +266,9 @@ static int __init daliprobe_init(void)
 	k.close  = (filp_close_t)p_filp_close;
 	k.write  = (kernel_write_t)p_kernel_write;
 
-	/* p_target 指定只处理第几个目标（1 起），0 = 全部；逐个 insmod 可隔离 fault */
-	for (i = 0; i < ARRAY_SIZE(targets); i++) {
+	/* p_target 指定只处理第几个目标（1 起），0 = 全部；逐个 insmod 可隔离 fault。
+	 * 表为空时整个循环不执行，只剩扫描路径。 */
+	for (i = 0; i < (int)ARRAY_SIZE(targets); i++) {
 		int r;
 
 		if (p_target && (unsigned)i != p_target - 1)
