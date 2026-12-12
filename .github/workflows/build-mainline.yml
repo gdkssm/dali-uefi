@@ -134,6 +134,7 @@ jobs:
           if [ "$FAULTVEC" = on ]; then run faultvec python3 "$P/patch-faultvec.py" arch/arm64/kernel/setup.c; fi
           run fixwalk    python3 "$P/patch-fixwalk.py" arch/arm64/mm/fixmap.c
           run mmuwalk    python3 "$P/patch-mmuwalk.py" arch/arm64/mm/mmu.c
+          run dalilog    python3 "$P/patch-dalilog.py"
           echo "--- 打点清单"
           for f in arch/arm64/kernel/head.S arch/arm64/mm/proc.S arch/arm64/mm/mmu.c arch/arm64/mm/fixmap.c init/main.c arch/arm64/kernel/setup.c; do
             echo "$f: $(grep -c DALI $f)"
