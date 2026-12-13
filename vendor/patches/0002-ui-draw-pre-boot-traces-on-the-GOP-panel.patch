@@ -1,4 +1,4 @@
-From 0a5d8d15a3ac9fcb03df797c3559c266fd21c1c7 Mon Sep 17 00:00:00 2001
+From f5d5d79380f933fd755d7d024a7b3b74bd439ecd Mon Sep 17 00:00:00 2001
 From: minis <a@b>
 Date: Sun, 13 Dec 2026 00:35:42 +0800
 Subject: [PATCH 2/2] ui: draw pre-boot traces on the GOP panel
@@ -10,8 +10,8 @@ GOP mode/format, simple-framebuffer injection result and the StartImage marker.
  package/UniXNUPkg/Library/UniXNULib/Boot.c    |  20 ++
  package/UniXNUPkg/Library/UniXNULib/Inject.c  |  18 ++
  .../UniXNUPkg/Library/UniXNULib/Internal.h    |  28 +++
- package/UniXNUPkg/Library/UniXNULib/Ui.c      | 212 ++++++++++++++++++
- 4 files changed, 278 insertions(+)
+ package/UniXNUPkg/Library/UniXNULib/Ui.c      | 218 ++++++++++++++++++
+ 4 files changed, 284 insertions(+)
 
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Boot.c b/package/UniXNUPkg/Library/UniXNULib/Boot.c
 index 4b1e737..2d02a3a 100644
@@ -161,10 +161,10 @@ index 71aa4b8..295e4bf 100644
  UniXNUUiDrawEntry (
    IN UNIXNU_UI      *Ui,
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Ui.c b/package/UniXNUPkg/Library/UniXNULib/Ui.c
-index d4599b7..30d2c78 100644
+index d4599b7..96c8c6e 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/Ui.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Ui.c
-@@ -19,6 +19,12 @@ STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mDim         = PIXEL (0x7C, 0x83, 0x
+@@ -19,6 +19,18 @@ STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mDim         = PIXEL (0x7C, 0x83, 0x
  STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mAccent      = PIXEL (0x2A, 0x5B, 0xD7);
  STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mRow         = PIXEL (0x17, 0x1A, 0x20);
  STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mError       = PIXEL (0xFF, 0x8A, 0x80);
@@ -174,10 +174,16 @@ index d4599b7..30d2c78 100644
 +// after the menu can still draw (boot traces visible on a phone with no serial).
 +//
 +STATIC UNIXNU_UI  *mBootUi = NULL;
++
++STATIC
++VOID
++TraceToFile (
++  IN CONST CHAR8  *Ascii
++  );
  STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mRule        = PIXEL (0x26, 0x2A, 0x31);
  STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mMarker      = PIXEL (0xFF, 0xFF, 0xFF);
  STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mBadge       = PIXEL (0x26, 0x2A, 0x31);
-@@ -693,6 +699,212 @@ UniXNUUiInit (
+@@ -693,6 +705,212 @@ UniXNUUiInit (
    } else {
      UniXNULog ("ui: headless (no GOP, no text console)");
    }
