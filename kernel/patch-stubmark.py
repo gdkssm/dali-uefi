@@ -133,6 +133,25 @@ def main():
         p('done (ret0)')
         return
 
+    if os.environ.get('STUBMARK_MODE') == 'preboot':
+        #
+        # preboot：在 efi_boot_kernel（退出 Boot Services + 跳内核）之前返回 EFI_ABORTED。
+        # 返回 Aborted 说明 stub 前半段全部通过，卡点在 efi_boot_kernel 或内核最早代码。
+        #
+        stub = os.path.join(SRC, 'efi-stub.c')
+        s = rd(stub)
+        a5 = '\tstatus = efi_boot_kernel(handle, image, image_addr, cmdline_ptr);\n'
+        if 'MINIS preboot' in s:
+            p('  skip preboot')
+        elif a5 not in s:
+            p('!! preboot 锚点缺失'); sys.exit(1)
+        else:
+            s = s.replace(a5, '\tminis_mark(3);\n\t/* MINIS preboot */\n\treturn EFI_ABORTED;\n' + a5, 1)
+            wr(stub, s)
+            p('  ok   preboot: efi_boot_kernel 之前 return EFI_ABORTED')
+        p('done (preboot)')
+        return
+
     ins(entry, '\tWRITE_ONCE(efi_system_table, systab);\n', '', 0)
 
     stub = os.path.join(SRC, 'efi-stub.c')
