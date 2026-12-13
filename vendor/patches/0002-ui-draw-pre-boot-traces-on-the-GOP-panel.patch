@@ -1,4 +1,4 @@
-From 7bee1579fb3f9f996dcf0a9ae17529ce38f27b70 Mon Sep 17 00:00:00 2001
+From 0a5d8d15a3ac9fcb03df797c3559c266fd21c1c7 Mon Sep 17 00:00:00 2001
 From: minis <a@b>
 Date: Sun, 13 Dec 2026 00:35:42 +0800
 Subject: [PATCH 2/2] ui: draw pre-boot traces on the GOP panel
@@ -7,14 +7,14 @@ ConOut and the serial log are both invisible on dali, so a payload that dies
 without output left nothing to look at. Add UniXNUUiBootLine() and use it for
 GOP mode/format, simple-framebuffer injection result and the StartImage marker.
 ---
- package/UniXNUPkg/Library/UniXNULib/Boot.c    |  13 ++
- package/UniXNUPkg/Library/UniXNULib/Inject.c  |  18 +++
- .../UniXNUPkg/Library/UniXNULib/Internal.h    |  23 +++
- package/UniXNUPkg/Library/UniXNULib/Ui.c      | 135 ++++++++++++++++++
- 4 files changed, 189 insertions(+)
+ package/UniXNUPkg/Library/UniXNULib/Boot.c    |  20 ++
+ package/UniXNUPkg/Library/UniXNULib/Inject.c  |  18 ++
+ .../UniXNUPkg/Library/UniXNULib/Internal.h    |  28 +++
+ package/UniXNUPkg/Library/UniXNULib/Ui.c      | 212 ++++++++++++++++++
+ 4 files changed, 278 insertions(+)
 
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Boot.c b/package/UniXNUPkg/Library/UniXNULib/Boot.c
-index 4b1e737..3de9efd 100644
+index 4b1e737..2d02a3a 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
 @@ -114,6 +114,7 @@ UniXNUBootEntry (
@@ -41,10 +41,17 @@ index 4b1e737..3de9efd 100644
    if (EFI_ERROR (EfiGetSystemConfigurationTable (&gFdtTableGuid, &FirmwareFdt))) {
      FirmwareFdt = NULL;
    }
-@@ -197,10 +207,13 @@ UniXNUBootEntry (
+@@ -197,10 +207,20 @@ UniXNUBootEntry (
    }
  
    UniXNULog ("boot: starting %s", Entry->Path);
++  //
++  // Big banner + a deliberate pause: a phone with no serial port and a menu
++  // that repaints over small text leaves no other way to tell whether the
++  // firmware really reached the hand-off or died earlier.
++  //
++  UniXNUUiBootBanner ("d10: handing off to kernel");
++  gBS->Stall (5 * 1000 * 1000);
 +  UniXNUUiBootLine (4, "boot: StartImage -> kernel");
    ExitData     = NULL;
    ExitDataSize = 0;
@@ -115,10 +122,10 @@ index 6a93c04..2e99e1b 100644
  }
  
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Internal.h b/package/UniXNUPkg/Library/UniXNULib/Internal.h
-index 71aa4b8..b1c4f8c 100644
+index 71aa4b8..295e4bf 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/Internal.h
 +++ b/package/UniXNUPkg/Library/UniXNULib/Internal.h
-@@ -543,6 +543,29 @@ UniXNUUiDrawFrame (
+@@ -543,6 +543,34 @@ UniXNUUiDrawFrame (
    IN UNIXNU_CONFIG  *Config
    );
  
@@ -141,6 +148,11 @@ index 71aa4b8..b1c4f8c 100644
 +  @param[in] Volume  Volume that holds the payload, or NULL to disable.
 +**/
 +VOID
++UniXNUUiBootBanner (
++  IN CONST CHAR8  *Ascii
++  );
++
++VOID
 +UniXNUUiSetTraceVolume (
 +  IN EFI_HANDLE  Volume
 +  );
@@ -149,7 +161,7 @@ index 71aa4b8..b1c4f8c 100644
  UniXNUUiDrawEntry (
    IN UNIXNU_UI      *Ui,
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Ui.c b/package/UniXNUPkg/Library/UniXNULib/Ui.c
-index d4599b7..641c431 100644
+index d4599b7..30d2c78 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/Ui.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Ui.c
 @@ -19,6 +19,12 @@ STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mDim         = PIXEL (0x7C, 0x83, 0x
@@ -165,7 +177,7 @@ index d4599b7..641c431 100644
  STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mRule        = PIXEL (0x26, 0x2A, 0x31);
  STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mMarker      = PIXEL (0xFF, 0xFF, 0xFF);
  STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mBadge       = PIXEL (0x26, 0x2A, 0x31);
-@@ -693,6 +699,135 @@ UniXNUUiInit (
+@@ -693,6 +699,212 @@ UniXNUUiInit (
    } else {
      UniXNULog ("ui: headless (no GOP, no text console)");
    }
@@ -192,6 +204,83 @@ index d4599b7..641c431 100644
 +  has no serial port, so a file left behind on the ESP is the only way to read
 +  what the firmware did after the fact.
 +**/
++/**
++  Wipe the panel and draw one big line. Used right before handing control to
++  the payload: the menu behind it would hide small text, and a person looking
++  at the phone needs to be able to say "the firmware got this far".
++**/
++VOID
++UniXNUUiBootBanner (
++  IN CONST CHAR8  *Ascii
++  )
++{
++  CHAR16  Text[96];
++  UINTN   Index;
++  UINTN   Scale;
++  UINTN   Y;
++
++  for (Index = 0; (Ascii[Index] != '\0') && (Index + 1 < ARRAY_SIZE (Text)); Index++) {
++    Text[Index] = (CHAR16)(UINT8)Ascii[Index];
++  }
++
++  Text[Index] = L'\0';
++
++  TraceToFile (Ascii);
++
++  if ((mBootUi == NULL) || (mBootUi->Mode != UniXNUUiGraphics) ||
++      (mBootUi->Gop == NULL) || (mBootUi->Gop->Mode == NULL))
++  {
++    //
++    // No panel to paint: at least send it to the console so a text-mode build
++    // still shows the banner.
++    //
++    if ((gST != NULL) && (gST->ConOut != NULL)) {
++      gST->ConOut->OutputString (gST->ConOut, L"\r\n==== ");
++      gST->ConOut->OutputString (gST->ConOut, Text);
++      gST->ConOut->OutputString (gST->ConOut, L" ====\r\n");
++    }
++
++    return;
++  }
++
++  //
++  // Solid background over the whole panel: no stale menu below the text.
++  //
++  mBootUi->Gop->Blt (
++                   mBootUi->Gop,
++                   (EFI_GRAPHICS_OUTPUT_BLT_PIXEL *)&mBackground,
++                   EfiBltVideoFill,
++                   0,
++                   0,
++                   0,
++                   0,
++                   mBootUi->Gop->Mode->Info->HorizontalResolution,
++                   mBootUi->Gop->Mode->Info->VerticalResolution,
++                   0
++                   );
++
++  Scale = mBootUi->Width / (8 * 8);
++  if (Scale < 2) {
++    Scale = 2;
++  }
++
++  if (Scale > 6) {
++    Scale = 6;
++  }
++
++  Y = (mBootUi->Height / 2) - (UNIXNU_GLYPH_HEIGHT * Scale);
++  DrawText (
++    mBootUi,
++    16,
++    Y,
++    Text,
++    Scale,
++    mError,
++    mBackground,
++    mBootUi->Width
++    );
++}
++
 +VOID
 +UniXNUUiSetTraceVolume (
 +  IN EFI_HANDLE  Volume
