@@ -111,8 +111,14 @@ jobs:
               echo "already applied, skipping"
             else
               patch -p1 -d uefi/Mu_Basecore --batch -s -i "$P"
+              FW_PATCHED=1
             fi
           done
+          # 缓存恢复的 uefi/Build 会让 build_uefi.py 直接 return（源码改了也不重编）→ 有固件补丁就丢掉旧构建目录
+          if [ "${FW_PATCHED:-0}" = 1 ]; then
+            echo '--- fw patch applied: dropping cached uefi/Build'
+            rm -rf uefi/Build
+          fi
           grep -q 'ESR %08lx' uefi/Mu_Basecore/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c || { echo 'fw patch missing'; exit 1; }
 
       # 2) pip / stuart 工具链缓存：Mu_Basecore 的 pip 依赖装一次够
