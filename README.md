@@ -6,6 +6,8 @@
 同一台设备上 **UEFI（UEFI-Dali / Silicium）已经实机跑通**，见
 [`notes_uefi_bringup_20261212.md`](notes_uefi_bringup_20261212.md)。
 
+本仓库主地址：`https://github.com/gdkssm/dali-uefi`（旧仓 `dali-k80-uefi` 留作历史备份）。
+
 镜像下载：[Releases · assets-20261212](https://github.com/gdkssm/dali-k80-uefi/releases/tag/assets-20261212)
 
 仓库是**公开**的，正文说明、脚本与技术笔记全部开放。
