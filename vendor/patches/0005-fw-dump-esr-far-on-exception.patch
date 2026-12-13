@@ -1,16 +1,17 @@
 --- a/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
 +++ b/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
-@@ -304,7 +304,12 @@
+@@ -304,7 +304,13 @@
  
    mRecursiveException = TRUE;
  
 -  CharCount = AsciiSPrint (Buffer, sizeof (Buffer), "\n\n%a Exception at 0x%016lx\n", mExceptionTypeString[ExceptionType], SystemContext.SystemContextAArch64->ELR);
 +  CharCount = AsciiSPrint (Buffer, sizeof (Buffer),
-+                          "\n\n%a at 0x%016lx ESR %08lx FAR %016lx\n",
++                          "\n\n%a at 0x%016lx ESR %08lx\nFAR %016lx SPSR %08lx\n",
 +                          mExceptionTypeString[ExceptionType],
 +                          SystemContext.SystemContextAArch64->ELR,
 +                          SystemContext.SystemContextAArch64->ESR,
-+                          SystemContext.SystemContextAArch64->FAR);
++                          SystemContext.SystemContextAArch64->FAR,
++                          SystemContext.SystemContextAArch64->SPSR);
    SerialPortWrite ((UINT8 *)Buffer, CharCount);
  
    // Prepare a unicode buffer for ConOut, if applicable, in case the buffer
