@@ -94,6 +94,7 @@ jobs:
           # 用 patch(1) 而不是 git apply：源码缓存恢复出来的树 index 与工作区
           # 不一致（缓存不含完整 .git 状态），git apply 会报 "does not match index"。
           for P in "$GITHUB_WORKSPACE"/src/vendor/patches/*.patch; do
+            case "$(basename "$P")" in *fw-*) continue ;; esac
             echo "--- $(basename "$P")"
             if patch -p1 -d UniXNU -R --dry-run -s -f -i "$P" >/dev/null 2>&1; then
               echo "already applied, skipping"
@@ -106,13 +107,13 @@ jobs:
           for P in "$GITHUB_WORKSPACE"/src/vendor/patches/*fw-*.patch; do
             [ -e "$P" ] || continue
             echo "--- fw: $(basename "$P")"
-            if patch -p1 -d uefi/Mu_Basecore -R --dry-run -s -f -i "$P" >/dev/null 2>&1; then
+            if patch -p1 -d uefi/Mu_Basecore -R --dry-run --batch -s -f -i "$P" >/dev/null 2>&1; then
               echo "already applied, skipping"
             else
-              patch -p1 -d uefi/Mu_Basecore -s -i "$P"
+              patch -p1 -d uefi/Mu_Basecore --batch -s -i "$P"
             fi
           done
-          rg -n 'ESR %08lx' uefi/Mu_Basecore/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c || echo 'warn: fw patch missing'
+          rg -q 'ESR %08lx' uefi/Mu_Basecore/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c || { echo 'fw patch missing'; exit 1; }
 
       # 2) pip / stuart 工具链缓存：Mu_Basecore 的 pip 依赖装一次够
       - name: cache pip+stuart
