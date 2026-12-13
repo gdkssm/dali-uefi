@@ -1,25 +1,30 @@
 From 0000000000000000000000000000000000000004 Mon Sep 17 00:00:00 2001
 From: minis <a@b>
-Date: Sun, 13 Dec 2026 18:40:00 +0800
+Date: Sun, 13 Dec 2026 20:30:00 +0800
 Subject: [PATCH 4/4] boot: print loaded image base on the panel
 
 The panel now says where the kernel PE was loaded, so an exception PC can be
-turned into an offset inside the image.
+turned into an offset inside the image. Drawn after the banner, which fills
+the whole panel and would erase an earlier line.
 ---
 --- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
-@@ -206,6 +206,14 @@
-     Loaded->LoadOptionsSize = (UINT32)StrSize (Entry->Args);
-   }
- 
+@@ -223,6 +223,18 @@
+   UniXNUUiBootBanner ("d12: panic=5 probe");
+   gBS->Stall (5 * 1000 * 1000);
+   UniXNUUiBootLine (4, "boot: StartImage -> kernel");
++  //
++  // Where did the PE land? Printed after the banner on purpose: the banner
++  // fills the whole panel and would erase anything drawn before it.
++  //
 +  if (!EFI_ERROR (gBS->HandleProtocol (Image, &gEfiLoadedImageProtocolGuid,
 +                                      (VOID **)&Loaded)))
 +  {
 +    AsciiSPrint (Trace8, sizeof (Trace8), "img base %lx size %lx",
-+      (UINT64)(UINTN)Loaded->ImageBase, (UINT64)Loaded->ImageSize);
++      (UINT64)(UINTN)Loaded->ImageBase, (UINT64)(UINTN)Loaded->ImageSize);
 +    UniXNUUiBootLine (6, Trace8);
 +  }
 +
-   UniXNULog ("boot: starting %s", Entry->Path);
-   //
-   // Big banner + a deliberate pause: a phone with no serial port and a menu
+   ExitData     = NULL;
+   ExitDataSize = 0;
+   Status       = gBS->StartImage (Image, &ExitDataSize, &ExitData);
