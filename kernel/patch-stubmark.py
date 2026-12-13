@@ -153,12 +153,17 @@ def main():
 
     hdr = os.path.join(SRC, 'efistub.h')
     s = rd(hdr)
+    proto = ''
     if 'void minis_mark(int slot);' not in s:
+        proto += 'void minis_mark(int slot);\n'
+    if 'void minis_fill(unsigned int color);' not in s:
+        proto += 'void minis_fill(unsigned int color);\n'
+    if proto:
         anchor = '\n#endif'
         i = s.rfind(anchor)
         if i < 0:
             p('!! efistub.h 找不到 #endif'); sys.exit(1)
-        s = s[:i] + '\nvoid minis_mark(int slot);\n' + s[i:]
+        s = s[:i] + '\n' + proto + s[i:]
         wr(hdr, s)
         p('  注入原型 -> efistub.h')
 
