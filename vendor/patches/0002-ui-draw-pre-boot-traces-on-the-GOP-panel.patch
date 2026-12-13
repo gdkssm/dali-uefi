@@ -50,7 +50,7 @@ index 4b1e737..2d02a3a 100644
 +  // that repaints over small text leaves no other way to tell whether the
 +  // firmware really reached the hand-off or died earlier.
 +  //
-+  UniXNUUiBootBanner ("d10: handing off to kernel");
++  UniXNUUiBootBanner ("d12: panic=5 probe");
 +  gBS->Stall (5 * 1000 * 1000);
 +  UniXNUUiBootLine (4, "boot: StartImage -> kernel");
    ExitData     = NULL;
