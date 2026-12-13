@@ -1,28 +1,29 @@
 From 0000000000000000000000000000000000000004 Mon Sep 17 00:00:00 2001
 From: minis <a@b>
-Date: Sun, 13 Dec 2026 20:30:00 +0800
-Subject: [PATCH 4/4] boot: print loaded image base on the panel
+Date: Sun, 13 Dec 2026 20:50:00 +0800
+Subject: [PATCH 4/4] boot: put the loaded image base in the hand-off banner
 
-The panel now says where the kernel PE was loaded, so an exception PC can be
-turned into an offset inside the image. Drawn after the banner, which fills
-the whole panel and would erase an earlier line.
+The small trace lines never showed on this panel, but the banner does, so
+carry the load address and size in the big text right before StartImage.
+Seeing "HANDOFF base" at all also proves the 5 s stall returned.
 ---
 --- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
-@@ -223,6 +223,18 @@
+@@ -223,6 +223,19 @@
    UniXNUUiBootBanner ("d12: panic=5 probe");
    gBS->Stall (5 * 1000 * 1000);
    UniXNUUiBootLine (4, "boot: StartImage -> kernel");
 +  //
-+  // Where did the PE land? Printed after the banner on purpose: the banner
-+  // fills the whole panel and would erase anything drawn before it.
++  // Small trace lines never reached the panel on this board, but the banner
++  // does: put the load address in the big text instead. Reached only if the
++  // 5 s stall above returned, which is itself the thing to look at.
 +  //
 +  if (!EFI_ERROR (gBS->HandleProtocol (Image, &gEfiLoadedImageProtocolGuid,
 +                                      (VOID **)&Loaded)))
 +  {
-+    AsciiSPrint (Trace8, sizeof (Trace8), "img base %lx size %lx",
++    AsciiSPrint (Trace8, sizeof (Trace8), "HANDOFF base %lx sz %lx",
 +      (UINT64)(UINTN)Loaded->ImageBase, (UINT64)(UINTN)Loaded->ImageSize);
-+    UniXNUUiBootLine (6, Trace8);
++    UniXNUUiBootBanner (Trace8);
 +  }
 +
    ExitData     = NULL;
