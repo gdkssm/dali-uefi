@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Sun, 13 Dec 2026 17:20:00 +0800
+Subject: [PATCH 3/3] boot: keep the LoadImage/StartImage status on the panel and halt
+
+On dali the menu repaints over the boot trace lines, so the only readable
+evidence left after a failed hand-off was the single "%r" the menu prints for
+the entry status, which does not say which call failed. Draw the result as a
+banner and stop the CPU instead of returning to the menu, so the screen shows
+LOADIMAGE FAILED + status, or KERNEL RETURNED + status, until power off.
+---
+ package/UniXNUPkg/Library/UniXNULib/Boot.c | 30 ++++++++++++++++++++++++++----
+ 1 file changed, 28 insertions(+), 2 deletions(-)
+
+--- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
+@@ -196,6 +196,14 @@
+     }
+ 
+     UniXNULog ("boot: LoadImage %s: %r", Entry->Path, Status);
++    //
++    // Leave the failure on the panel and stop: returning to the menu repaints
++    // over it, and this phone has no other readable output.
++    //
++    UniXNUUiBootBanner ("LOADIMAGE FAILED");
++    AsciiSPrint (Trace8, sizeof (Trace8), "LoadImage %r", Status);
++    UniXNUUiBootLine (1, Trace8);
++    CpuDeadLoop ();
+     goto Done;
+   }
+ 
+@@ -212,15 +220,17 @@
+   // that repaints over small text leaves no other way to tell whether the
+   // firmware really reached the hand-off or died earlier.
+   //
+-  UniXNUUiBootBanner ("d12: panic=5 probe");
++  UniXNUUiBootBanner ("HANDOFF TO KERNEL");
+   gBS->Stall (5 * 1000 * 1000);
+   UniXNUUiBootLine (4, "boot: StartImage -> kernel");
+   ExitData     = NULL;
+   ExitDataSize = 0;
+   Status       = gBS->StartImage (Image, &ExitDataSize, &ExitData);
+   UniXNULog ("boot: %s returned %r", Entry->Path, Status);
+-  AsciiSPrint (Trace8, sizeof (Trace8), "boot: StartImage returned %r", Status);
+-  UniXNUUiBootLine (5, Trace8);
++  AsciiSPrint (Trace8, sizeof (Trace8), "StartImage %r", Status);
++  UniXNUUiBootBanner ("KERNEL RETURNED");
++  UniXNUUiBootLine (1, Trace8);
++  CpuDeadLoop ();
+   if (ExitData != NULL) {
+     FreePool (ExitData);
+   }
