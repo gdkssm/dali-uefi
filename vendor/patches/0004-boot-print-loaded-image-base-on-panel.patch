@@ -17,7 +17,7 @@ turned into an offset inside the image.
 +  {
 +    AsciiSPrint (Trace8, sizeof (Trace8), "img base %lx size %lx",
 +      (UINT64)(UINTN)Loaded->ImageBase, (UINT64)Loaded->ImageSize);
-+    UniXNUUiBootLine (5, Trace8);
++    UniXNUUiBootLine (6, Trace8);
 +  }
 +
    UniXNULog ("boot: starting %s", Entry->Path);
