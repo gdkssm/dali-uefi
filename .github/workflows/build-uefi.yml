@@ -247,6 +247,12 @@ jobs:
             --header "$GITHUB_WORKSPACE/src/uefi/boot_v4_header.bin" --out "$PWD/out"
           ls -l out/UniXNU-dali-uefi-boot.img
 
+      # apt 以 root 写缓存目录，actions/cache 的 tar 是 runner 用户跑的，
+      # 不 chown 的话保存会报 "Cannot open: Permission denied" 整份丢弃。
+      - name: fix apt cache ownership
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" "$HOME/.aptcache" && rm -f "$HOME"/.aptcache/archives/lock "$HOME"/.aptcache/lists/lock
+
       - name: save built dirs as a fresh (non-failing) cache
         if: always()
         uses: actions/cache/save@v4
