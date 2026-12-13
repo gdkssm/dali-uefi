@@ -114,9 +114,28 @@ jobs:
           key: uefi-pip-${{ runner.os }}-${{ hashFiles('uefi/pip-requirements.txt') }}
           restore-keys: uefi-pip-${{ runner.os }}-
 
+      # 2.5) apt 缓存：runner 每次是干净镜像，不缓存的话 apt-get update + 装
+      #      setup_env.sh 的依赖要 150 s 左右。把归档和索引搬到 $HOME 下缓存，
+      #      apt.conf.d 里的重定向对后面所有 apt-get（含 setup_env.sh）都生效。
+      - name: cache apt
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.aptcache/archives
+            ~/.aptcache/lists
+          key: apt-${{ runner.os }}-${{ runner.arch }}-v1
+          restore-keys: apt-${{ runner.os }}-${{ runner.arch }}-
+
       - name: install toolchain
         run: |
           set -euo pipefail
+          CACHE="$HOME/.aptcache"
+          mkdir -p "$CACHE/archives/partial" "$CACHE/lists/partial"
+          sudo tee /etc/apt/apt.conf.d/99-ci-cache > /dev/null <<EOF
+          Dir::Cache::archives "$CACHE/archives";
+          Dir::State::lists "$CACHE/lists";
+          APT::Keep-Downloaded-Packages "true";
+          EOF
           cd uefi
           # make_payload.py 要 mformat/mcopy，setup_env.sh 不装
           sudo apt-get update -qq
