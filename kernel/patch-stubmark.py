@@ -46,6 +46,61 @@ void minis_mark(int slot)
 	((minis_blt_fn)gop->blt)(gop, minis_px, 1 /*BufferToVideo*/,
 				 0, 0, x, y, 64, 64, 64 * 4);
 }
+
+/* ---- MINIS stub fill: 整屏刷一种颜色（色块太小容易看漏） ---- */
+void minis_fill(unsigned int color)
+{
+	static u32 minis_fp[64 * 64];
+	efi_graphics_output_protocol_t *gop;
+	efi_graphics_output_mode_info_t *info;
+	unsigned long x, y, w, h;
+	int i;
+
+	if (efi_bs_call(locate_protocol, &EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID,
+			NULL, (void **)&gop) != EFI_SUCCESS ||
+	    !gop || !gop->mode || !gop->blt)
+		return;
+	info = gop->mode->info;
+	if (!info)
+		return;
+	for (i = 0; i < 64 * 64; i++)
+		minis_fp[i] = color;
+	for (y = 0; y < info->vertical_resolution; y += 64) {
+		h = info->vertical_resolution - y;
+		if (h > 64)
+			h = 64;
+		for (x = 0; x < info->horizontal_resolution; x += 64) {
+			w = info->horizontal_resolution - x;
+			if (w > 64)
+				w = 64;
+			((minis_blt_fn)gop->blt)(gop, minis_fp, 1 /*BufferToVideo*/,
+						 0, 0, x, y, w, h, 64 * 4);
+		}
+	}
+}
+'''
+
+KHEAD = r'''
+	/* MINIS kmark: 内核 head 第一句就把白带写进物理帧缓冲 0xfc990000
+	 * 此时 MMU 关闭，按物理地址直写，不依赖 GOP/Blt 是否可用。
+	 */
+	movz	x9, #0x9900, lsl #16
+	movk	x9, #0xfc99, lsl #32
+	mov	x10, #400
+	mov	x11, #5120
+	madd	x9, x10, x11, x9
+	mov	x12, #64
+	mov	x13, #64
+	movz	w14, #0xffff
+	movk	w14, #0xffff, lsl #16
+1:	mov	x15, x9
+	mov	x16, x13
+2:	str	w14, [x15], #4
+	subs	x16, x16, #1
+	b.ne	2b
+	add	x9, x9, x11
+	subs	x12, x12, #1
+	b.ne	1b
 '''
 
 
@@ -106,6 +161,46 @@ def main():
         s = s[:i] + '\nvoid minis_mark(int slot);\n' + s[i:]
         wr(hdr, s)
         p('  注入原型 -> efistub.h')
+
+    if os.environ.get('STUBMARK_MODE') == 'kmark':
+        #
+        # kmark：一次启动同时回答两个问题
+        #   1) 全屏蓝 = 刚进 efi_boot_kernel；全屏绿 = 它返回了（说明卡在内核里）
+        #      颜色完全不变 = GOP Blt 在这套固件上根本无效（之前的方块都不能当证据）
+        #   2) head.S 第一句按物理地址直写白带 = 内核 head 真的开始执行了
+        #
+        stub = os.path.join(SRC, 'efi-stub.c')
+        s = rd(stub)
+        a5 = '\tstatus = efi_boot_kernel(handle, image, image_addr, cmdline_ptr);\n'
+        if 'MINIS kmark' in s:
+            p('  skip kmark (stub)')
+        elif a5 not in s:
+            p('!! kmark 锚点缺失（stub）'); sys.exit(1)
+        else:
+            s = s.replace(
+                a5,
+                '\t/* MINIS kmark: 全屏蓝 = 即将进入 efi_boot_kernel */\n'
+                '\tminis_fill(0x000000ff);\n'
+                + a5
+                + '\t/* MINIS kmark: 全屏绿 = efi_boot_kernel 返回 */\n'
+                  '\tminis_fill(0x0000ff00);\n',
+                1)
+            wr(stub, s)
+            p('  ok   kmark: 全屏蓝/绿 卡点标记')
+
+        head = 'arch/arm64/kernel/head.S'
+        h = rd(head)
+        if 'MINIS kmark' in h:
+            p('  skip kmark (head.S)')
+        elif 'SYM_CODE_START(primary_entry)\n' not in h:
+            p('!! kmark 锚点缺失（head.S）'); sys.exit(1)
+        else:
+            h = h.replace('SYM_CODE_START(primary_entry)\n',
+                          'SYM_CODE_START(primary_entry)\n' + KHEAD, 1)
+            wr(head, h)
+            p('  ok   kmark: head.S 入口直写帧缓冲白带')
+        p('done (kmark)')
+        return
 
     entry = os.path.join(SRC, 'efi-stub-entry.c')
     if os.environ.get('STUBMARK_MODE') == 'ret0':
