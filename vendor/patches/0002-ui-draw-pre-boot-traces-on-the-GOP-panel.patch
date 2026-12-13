@@ -1,4 +1,4 @@
-From 0a14c7442ffec3da18084a0fe1afaca1ffdb0ea8 Mon Sep 17 00:00:00 2001
+From 7bee1579fb3f9f996dcf0a9ae17529ce38f27b70 Mon Sep 17 00:00:00 2001
 From: minis <a@b>
 Date: Sun, 13 Dec 2026 00:35:42 +0800
 Subject: [PATCH 2/2] ui: draw pre-boot traces on the GOP panel
@@ -7,26 +7,56 @@ ConOut and the serial log are both invisible on dali, so a payload that dies
 without output left nothing to look at. Add UniXNUUiBootLine() and use it for
 GOP mode/format, simple-framebuffer injection result and the StartImage marker.
 ---
- package/UniXNUPkg/Library/UniXNULib/Boot.c    |  1 +
- package/UniXNUPkg/Library/UniXNULib/Inject.c  | 18 +++++++
- .../UniXNUPkg/Library/UniXNULib/Internal.h    | 13 +++++
- package/UniXNUPkg/Library/UniXNULib/Ui.c      | 48 +++++++++++++++++++
- 4 files changed, 80 insertions(+)
+ package/UniXNUPkg/Library/UniXNULib/Boot.c    |  13 ++
+ package/UniXNUPkg/Library/UniXNULib/Inject.c  |  18 +++
+ .../UniXNUPkg/Library/UniXNULib/Internal.h    |  23 +++
+ package/UniXNUPkg/Library/UniXNULib/Ui.c      | 135 ++++++++++++++++++
+ 4 files changed, 189 insertions(+)
 
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Boot.c b/package/UniXNUPkg/Library/UniXNULib/Boot.c
-index 4b1e737..d99a3b0 100644
+index 4b1e737..3de9efd 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
-@@ -197,6 +197,7 @@ UniXNUBootEntry (
+@@ -114,6 +114,7 @@ UniXNUBootEntry (
+   UINTN                      ExitDataSize;
+   CHAR16                     *ExitData;
+   VOID                       *FirmwareFdt;
++  CHAR8                      Trace8[80];
+ 
+   UniXNULog ("boot: entry '%a' (%s)", (Entry->Id != NULL) ? Entry->Id : "?", Entry->Title);
+ 
+@@ -134,6 +135,15 @@ UniXNUBootEntry (
+ 
+   UniXNUSetEntryVariables (Entry);
+ 
++  //
++  // Trace lines from here on land in \Payloads\minis-trace.txt on the payload
++  // volume: the panel and the serial log are unreliable on this phone.
++  //
++  UniXNUUiSetTraceVolume (Entry->Volume);
++  AsciiSPrint (Trace8, sizeof (Trace8), "boot: entry %a, type %u, vol %p",
++    (Entry->Id != NULL) ? Entry->Id : "?", (UINT32)Entry->Type, Entry->Volume);
++  UniXNUUiBootLine (3, Trace8);
++
+   if (EFI_ERROR (EfiGetSystemConfigurationTable (&gFdtTableGuid, &FirmwareFdt))) {
+     FirmwareFdt = NULL;
+   }
+@@ -197,10 +207,13 @@ UniXNUBootEntry (
    }
  
    UniXNULog ("boot: starting %s", Entry->Path);
-+  UniXNUUiBootLine (2, "boot: StartImage -> kernel");
++  UniXNUUiBootLine (4, "boot: StartImage -> kernel");
    ExitData     = NULL;
    ExitDataSize = 0;
    Status       = gBS->StartImage (Image, &ExitDataSize, &ExitData);
+   UniXNULog ("boot: %s returned %r", Entry->Path, Status);
++  AsciiSPrint (Trace8, sizeof (Trace8), "boot: StartImage returned %r", Status);
++  UniXNUUiBootLine (5, Trace8);
+   if (ExitData != NULL) {
+     FreePool (ExitData);
+   }
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Inject.c b/package/UniXNUPkg/Library/UniXNULib/Inject.c
-index 6a93c04..15cfc85 100644
+index 6a93c04..2e99e1b 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/Inject.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Inject.c
 @@ -378,11 +378,13 @@ InjectSimpleFramebuffer (
@@ -39,7 +69,7 @@ index 6a93c04..15cfc85 100644
        (Gop->Mode == NULL) || (Gop->Mode->Info == NULL))
    {
      UniXNULog ("fb: no GOP, simple-framebuffer not injected");
-+    UniXNUUiBootLine (0, "fb: NO GOP");
++    UniXNUUiBootLine (1, "fb: NO GOP");
      return EFI_NOT_FOUND;
    }
  
@@ -48,7 +78,7 @@ index 6a93c04..15cfc85 100644
        //
        UniXNULog ("fb: unsupported pixel format %u, not injected", (UINT32)Info->PixelFormat);
 +      AsciiSPrint (Trace, sizeof (Trace), "fb: fmt %u unsupported", (UINT32)Info->PixelFormat);
-+      UniXNUUiBootLine (0, Trace);
++      UniXNUUiBootLine (1, Trace);
        return EFI_UNSUPPORTED;
    }
  
@@ -66,7 +96,7 @@ index 6a93c04..15cfc85 100644
 +    (UINT32)Info->PixelFormat,
 +    Stride
 +    );
-+  UniXNUUiBootLine (0, Trace);
++  UniXNUUiBootLine (1, Trace);
 +
    Offset = EnsureNode (Fdt, "/framebuffer");
    if (Offset < 0) {
@@ -75,20 +105,20 @@ index 6a93c04..15cfc85 100644
    }
  
    UniXNULog ("fb: simple-framebuffer node installed");
-+  UniXNUUiBootLine (1, "dt: simple-framebuffer OK");
++  UniXNUUiBootLine (2, "dt: simple-framebuffer OK");
    return EFI_SUCCESS;
  
  Failed:
    UniXNULog ("fb: cannot install simple-framebuffer: %a", FdtStrerror (Result));
-+  UniXNUUiBootLine (1, "dt: simple-framebuffer FAILED");
++  UniXNUUiBootLine (2, "dt: simple-framebuffer FAILED");
    return EFI_PROTOCOL_ERROR;
  }
  
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Internal.h b/package/UniXNUPkg/Library/UniXNULib/Internal.h
-index 71aa4b8..8a14ba9 100644
+index 71aa4b8..b1c4f8c 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/Internal.h
 +++ b/package/UniXNUPkg/Library/UniXNULib/Internal.h
-@@ -543,6 +543,19 @@ UniXNUUiDrawFrame (
+@@ -543,6 +543,29 @@ UniXNUUiDrawFrame (
    IN UNIXNU_CONFIG  *Config
    );
  
@@ -105,11 +135,21 @@ index 71aa4b8..8a14ba9 100644
 +  IN CONST CHAR8  *Ascii
 +  );
 +
++/**
++  Select the volume used for the persistent boot trace file.
++
++  @param[in] Volume  Volume that holds the payload, or NULL to disable.
++**/
++VOID
++UniXNUUiSetTraceVolume (
++  IN EFI_HANDLE  Volume
++  );
++
  VOID
  UniXNUUiDrawEntry (
    IN UNIXNU_UI      *Ui,
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Ui.c b/package/UniXNUPkg/Library/UniXNULib/Ui.c
-index d4599b7..1440254 100644
+index d4599b7..641c431 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/Ui.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Ui.c
 @@ -19,6 +19,12 @@ STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mDim         = PIXEL (0x7C, 0x83, 0x
@@ -125,12 +165,16 @@ index d4599b7..1440254 100644
  STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mRule        = PIXEL (0x26, 0x2A, 0x31);
  STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mMarker      = PIXEL (0xFF, 0xFF, 0xFF);
  STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mBadge       = PIXEL (0x26, 0x2A, 0x31);
-@@ -693,6 +699,48 @@ UniXNUUiInit (
+@@ -693,6 +699,135 @@ UniXNUUiInit (
    } else {
      UniXNULog ("ui: headless (no GOP, no text console)");
    }
 +
 +  mBootUi = Ui;
++  UniXNUUiBootLine (
++    0,
++    (Ui->Mode == UniXNUUiGraphics) ? "uni: up, GOP graphics" : "uni: up, no GOP (text/headless)"
++    );
 +}
 +
 +//
@@ -140,6 +184,82 @@ index d4599b7..1440254 100644
 +// silent crash. Keep it in the graphics mode only: it draws on the same GOP
 +// surface the menu uses.
 +//
++STATIC EFI_HANDLE  mTraceVolume = NULL;
++
++/**
++  Point the boot trace at the volume that holds the payload, so that every
++  trace line is appended to \Payloads\minis-trace.txt there as well. The phone
++  has no serial port, so a file left behind on the ESP is the only way to read
++  what the firmware did after the fact.
++**/
++VOID
++UniXNUUiSetTraceVolume (
++  IN EFI_HANDLE  Volume
++  )
++{
++  mTraceVolume = Volume;
++}
++
++STATIC
++VOID
++TraceToFile (
++  IN CONST CHAR8  *Ascii
++  )
++{
++  EFI_STATUS                       Status;
++  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL  *Fs;
++  EFI_FILE_PROTOCOL                *Root;
++  EFI_FILE_PROTOCOL                *File;
++  CHAR8                            Text[160];
++  UINTN                            Len;
++  UINTN                            Out;
++
++  if (mTraceVolume == NULL) {
++    return;
++  }
++
++  Status = gBS->HandleProtocol (mTraceVolume, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
++  if (EFI_ERROR (Status)) {
++    return;
++  }
++
++  Status = Fs->OpenVolume (Fs, &Root);
++  if (EFI_ERROR (Status)) {
++    return;
++  }
++
++  Status = Root->Open (
++                   Root,
++                   &File,
++                   L"\\Payloads\\minis-trace.txt",
++                   EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE,
++                   0
++                   );
++  Root->Close (Root);
++  if (EFI_ERROR (Status)) {
++    return;
++  }
++
++  for (Out = 0; (Ascii[Out] != '\0') && (Out + 3 < sizeof (Text)); Out++) {
++    Text[Out] = Ascii[Out];
++  }
++
++  Text[Out++] = '\r';
++  Text[Out++] = '\n';
++  Text[Out]   = '\0';
++  Len         = Out;
++
++  File->SetPosition (File, 0xFFFFFFFFFFFFFFFFULL);
++  File->Write (File, &Len, Text);
++  File->Flush (File);
++  File->Close (File);
++}
++
++/**
++  Record one boot trace line on every channel the device has: the GOP panel
++  (survives an immediate reset, visible to the user), the UEFI text console,
++  and \Payloads\minis-trace.txt on the ESP (readable from Android afterwards).
++**/
 +VOID
 +UniXNUUiBootLine (
 +  IN UINTN        Line,
@@ -150,15 +270,22 @@ index d4599b7..1440254 100644
 +  UINTN   Index;
 +  UINTN   Y;
 +
-+  if ((mBootUi == NULL) || (mBootUi->Mode != UniXNUUiGraphics)) {
-+    return;
-+  }
-+
 +  for (Index = 0; (Ascii[Index] != '\0') && (Index + 1 < ARRAY_SIZE (Text)); Index++) {
 +    Text[Index] = (CHAR16)(UINT8)Ascii[Index];
 +  }
 +
 +  Text[Index] = L'\0';
++
++  TraceToFile (Ascii);
++
++  if ((gST != NULL) && (gST->ConOut != NULL)) {
++    gST->ConOut->OutputString (gST->ConOut, Text);
++    gST->ConOut->OutputString (gST->ConOut, L"\r\n");
++  }
++
++  if ((mBootUi == NULL) || (mBootUi->Mode != UniXNUUiGraphics)) {
++    return;
++  }
 +
 +  Y = 8 + Line * (UNIXNU_GLYPH_HEIGHT * mBootUi->Scale + 6);
 +  DrawText (
