@@ -102,6 +102,17 @@ jobs:
             fi
           done
           rg -c 'simple-framebuffer|UniXNUUiBootLine' UniXNU/package/UniXNUPkg/Library/UniXNULib/*.c || true
+          # 固件侧补丁（文件名含 fw-）打到 uefi/Mu_Basecore，只用于诊断
+          for P in "$GITHUB_WORKSPACE"/src/vendor/patches/*fw-*.patch; do
+            [ -e "$P" ] || continue
+            echo "--- fw: $(basename "$P")"
+            if patch -p1 -d uefi/Mu_Basecore -R --dry-run -s -f -i "$P" >/dev/null 2>&1; then
+              echo "already applied, skipping"
+            else
+              patch -p1 -d uefi/Mu_Basecore -s -i "$P"
+            fi
+          done
+          rg -n 'ESR %08lx' uefi/Mu_Basecore/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c || echo 'warn: fw patch missing'
 
       # 2) pip / stuart 工具链缓存：Mu_Basecore 的 pip 依赖装一次够
       - name: cache pip+stuart
