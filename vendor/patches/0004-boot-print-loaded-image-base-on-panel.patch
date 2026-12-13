@@ -1,35 +1,36 @@
 From 0000000000000000000000000000000000000004 Mon Sep 17 00:00:00 2001
 From: minis <a@b>
-Date: Sun, 13 Dec 2026 21:00:00 +0800
-Subject: [PATCH 4/4] boot: put the loaded image base in the hand-off banner
+Date: Sun, 13 Dec 2026 21:15:00 +0800
+Subject: [PATCH 4/4] boot: drop the stall and show the load address in the banner
 
-The small trace lines never showed on this panel, and the banner added after
-the 5 s stall never appeared either, so carry the load address inside the
-banner drawn *before* the stall. Whatever the panel shows afterwards then
-tells us whether the firmware reached the hand-off at all.
+The banner drawn before the 5 s stall appeared ("HANDOFF base 0xa3870000"),
+but the banner added after the stall never did, so gBS->Stall does not return
+on this board. Drop it and keep the address in the banner, shortened so it
+fits the panel width.
 ---
 --- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
-@@ -220,7 +220,21 @@
+@@ -220,8 +220,21 @@
    // that repaints over small text leaves no other way to tell whether the
    // firmware really reached the hand-off or died earlier.
    //
 -  UniXNUUiBootBanner ("HANDOFF TO KERNEL");
-+  // Small trace lines never reached the panel, so the address goes in the
-+  // banner itself, drawn before the stall: whatever is then on screen tells
-+  // us whether the firmware got this far at all.
+-  gBS->Stall (5 * 1000 * 1000);
++  // The banner showed "HANDOFF base 0xa3870000" but nothing drawn after the
++  // stall ever appeared, so gBS->Stall never returns on this board (timer
++  // events look dead): drop it. The address is short enough to fit the banner.
 +  if (!EFI_ERROR (gBS->HandleProtocol (Image, &gEfiLoadedImageProtocolGuid,
 +                                      (VOID **)&Loaded)))
 +  {
-+    AsciiSPrint (Trace8, sizeof (Trace8), "HANDOFF base %lx sz %lx",
++    AsciiSPrint (Trace8, sizeof (Trace8), "H %lx %lx",
 +      (UINT64)(UINTN)Loaded->ImageBase, (UINT64)(UINTN)Loaded->ImageSize);
 +    UniXNUUiBootBanner (Trace8);
 +  }
 +  else
 +  {
-+    UniXNUUiBootBanner ("HANDOFF no base");
++    UniXNUUiBootBanner ("H no base");
 +  }
 +
-   gBS->Stall (5 * 1000 * 1000);
    UniXNUUiBootLine (4, "boot: StartImage -> kernel");
    ExitData     = NULL;
+   ExitDataSize = 0;
