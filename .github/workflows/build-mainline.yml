@@ -49,6 +49,12 @@ on:
         default: "on"
         type: choice
         options: ["on", "off"]
+      fbmark:
+        description: '帧缓冲色块阶梯（MMU 关时直写 0xFC990000，屏幕左上角数方块看执行深度；独立于 patches）'
+        required: false
+        default: "off"
+        type: choice
+        options: ["off", "on"]
       marks4:
         description: '面包屑 v4（__enable_mmu 内部打点）'
         required: false
@@ -115,6 +121,7 @@ jobs:
           SCATTER: ${{ inputs.scatter }}
           FAULTVEC: ${{ inputs.faultvec }}
           PATCHES: ${{ inputs.patches }}
+          FBMARK: ${{ inputs.fbmark }}
         run: |
           cd src
           if [ "${TUNE:-off}" != off ]; then python3 "$GITHUB_WORKSPACE/ours/kernel/patch-skip.py"; fi
@@ -126,6 +133,8 @@ jobs:
             n=$1; shift
             if out=$("$@" 2>&1); then echo "  ok   $n"; else echo "  FAIL $n: $(echo "$out" | head -2)"; rc=1; fi
           }
+          # 帧缓冲色块阶梯：独立开关，patches=off 的 d 系列内核也能用
+          if [ "${FBMARK:-off}" = on ]; then run fbmark python3 "$P/patch-fbmark.py"; fi
           # d 系列走 UEFI payload：诚哥要的是能真启动的干净内核，p 系列打点全部跳过
           if [ "${PATCHES:-on}" = on ]; then
           run marks4     python3 "$P/patch-marks4.py"

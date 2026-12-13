@@ -48,7 +48,8 @@ ANCHORS = [
     ("\tmsr\tttbr0_el1, x2\t\t\t// load TTBR0\n", 22, "after"),
     ("\tload_ttbr1 x1, x1, x3\n", 23, "after"),
     ("\tset_sctlr_el1\tx0\n", 24, "before"),
-    ("\tset_sctlr_el1\tx0\n", 25, "after"),
+    # S25（set_sctlr_el1 之后）已删：那一刻 MMU 已开，旧写点 0xAEE00000 没有映射，
+    # 直接访问会 fault → panic。这一步没信息量，去掉。
 ]
 
 
