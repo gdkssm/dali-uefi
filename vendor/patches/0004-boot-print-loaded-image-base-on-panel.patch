@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000004 Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Sun, 13 Dec 2026 18:40:00 +0800
+Subject: [PATCH 4/4] boot: print loaded image base on the panel
+
+The panel now says where the kernel PE was loaded, so an exception PC can be
+turned into an offset inside the image.
+---
+--- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
+@@ -206,6 +206,14 @@
+     Loaded->LoadOptionsSize = (UINT32)StrSize (Entry->Args);
+   }
+ 
++  if (!EFI_ERROR (gBS->HandleProtocol (Image, &gEfiLoadedImageProtocolGuid,
++                                      (VOID **)&Loaded)))
++  {
++    AsciiSPrint (Trace8, sizeof (Trace8), "img base %lx size %lx",
++      (UINT64)(UINTN)Loaded->ImageBase, (UINT64)Loaded->ImageSize);
++    UniXNUUiBootLine (5, Trace8);
++  }
++
+   UniXNULog ("boot: starting %s", Entry->Path);
+   //
+   // Big banner + a deliberate pause: a phone with no serial port and a menu
