@@ -389,10 +389,20 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 "$GITHUB_WORKSPACE/ours/.github/scripts/trim_caches.py" ccache- --keep 2 --budget-mb 1800
+      # vmlinux + System.map：实机异常只有 PC/地址，没符号只能瞎猜
+      - name: pack vmlinux
+        if: success()
+        run: |
+          gzip -9 -c src/vmlinux > src/vmlinux.gz
+          gzip -9 -c src/System.map > src/System.map.gz
+          ls -l src/vmlinux.gz src/System.map.gz
+
       - uses: actions/upload-artifact@v4
         with:
           name: mainline-Image-${{ inputs.dtb }}-${{ inputs.initramfs }}
           path: |
             src/arch/arm64/boot/Image
             src/arch/arm64/boot/dts/mediatek/mt6991-xiaomi-dali.dtb
+            src/vmlinux.gz
+            src/System.map.gz
           if-no-files-found: error
