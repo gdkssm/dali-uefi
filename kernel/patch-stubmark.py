@@ -1,54 +1,143 @@
 #!/usr/bin/env python3
-"""d13 stub 打点：在 EFI stub 的 C 流程里插 efi_printk 标记（走 gST->ConOut，
-不依赖内核 console/帧缓冲映射）。屏幕上出现 MINIS K0..K5 就说明 stub 走到了那一步。
+"""在 EFI stub 里打"看得见"的标记：用 GOP Blt 画白色方块（S0..S5 从左往右排）。
 
-在 kernel 源码目录（src/）里执行：python3 patch-stubmark.py
-幂等：已插入则跳过。
+为什么要 Blt 而不是直写 FrameBufferBase：直写可能被 cache 挡住，
+且只能依赖固件页表映射；Blt 由固件自己搬运，一定能上屏。
+
+点位（全部在 drivers/firmware/efi/libstub/ 下）：
+  efi-stub-entry.c  efi_pe_entry 开头           -> S0
+  efi-stub.c        efi_stub_common 入口        -> S1
+  efi-stub.c        check_platform_features 后  -> S2
+  efi-stub.c        setup_primary_display 后    -> S3
+  efi-stub.c        install_memreserve_table 后 -> S4
+  efi-stub.c        efi_boot_kernel 返回后      -> S5（正常启动不会出现）
 """
 import sys, os
 
-ENTRY = 'drivers/firmware/efi/libstub/efi-stub-entry.c'
-STUB = 'drivers/firmware/efi/libstub/efi-stub.c'
+SRC = 'drivers/firmware/efi/libstub'
 
-def mark(tag, extra=''):
-    return '\tefi_err("MINIS: %s%s\\n");\n' % (tag, extra)
+HELPER = r'''
+/* ---- MINIS stub mark: GOP Blt white square ---- */
+typedef efi_status_t (__efiapi *minis_blt_fn)(efi_graphics_output_protocol_t *,
+	void *, int, unsigned long, unsigned long, unsigned long, unsigned long,
+	unsigned long, unsigned long, unsigned long);
 
-def ins(path, anchor, text, after=True):
-    p = os.path.join(path)
-    s = open(p).read()
-    if 'MINIS: ' + text.split('"MINIS: ')[1].split('\\n')[0] in s:
-        print('  skip (already) %s <- %s' % (os.path.basename(path), anchor.strip()[:40]))
+void minis_mark(int slot)
+{
+	static u32 minis_px[64 * 64];
+	efi_graphics_output_protocol_t *gop;
+	efi_graphics_output_mode_info_t *info;
+	efi_status_t st;
+	unsigned long x, y;
+	int i;
+
+	st = efi_bs_call(locate_protocol, &EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID,
+			 NULL, (void **)&gop);
+	if (st != EFI_SUCCESS || !gop || !gop->mode || !gop->blt)
+		return;
+	info = gop->mode->info;
+	x = 40 + (unsigned long)slot * 100;
+	y = 200;
+	if (!info || x + 64 > info->horizontal_resolution ||
+	    y + 64 > info->vertical_resolution)
+		return;
+	for (i = 0; i < 64 * 64; i++)
+		minis_px[i] = 0x00ffffff;
+	((minis_blt_fn)gop->blt)(gop, minis_px, 1 /*BufferToVideo*/,
+				 0, 0, x, y, 64, 64, 64 * 4);
+}
+'''
+
+
+def p(*a):
+    print(*a)
+
+
+def rd(path):
+    with open(path) as f:
+        return f.read()
+
+
+def wr(path, s):
+    with open(path, 'w') as f:
+        f.write(s)
+
+
+def ins(path, anchor, text, tag, after=True):
+    """在 anchor 前/后插入 text；已插入过则跳过。"""
+    s = rd(path)
+    if 'minis_mark(%d)' % tag in s:
+        p('  skip %s S%d' % (os.path.basename(path), tag))
         return
-    if s.count(anchor) != 1:
-        sys.exit('anchor not unique in %s: %r (%d)' % (path, anchor, s.count(anchor)))
+    if anchor not in s:
+        p('  !! 锚点缺失 %s: %r' % (os.path.basename(path), anchor[:40]))
+        sys.exit(1)
+    call = '\tminis_mark(%d);\n' % tag
     if after:
-        s = s.replace(anchor, anchor + text, 1)
+        s = s.replace(anchor, anchor + call, 1)
     else:
-        s = s.replace(anchor, text + anchor, 1)
-    open(p, 'w').write(s)
-    print('  ok   %s <- %s' % (os.path.basename(path), anchor.strip()[:40]))
+        s = s.replace(anchor, call + anchor, 1)
+    wr(path, s)
+    p('  ok   %s S%d' % (os.path.basename(path), tag))
+
 
 def main():
-    # K0: 刚进 PE 入口，EFI 服务全在
-    ins(ENTRY, '\tWRITE_ONCE(efi_system_table, systab);\n', mark('K0 pe_entry'))
+    root = sys.argv[1] if len(sys.argv) > 1 else '.'
+    os.chdir(root)
+    p('patch-stubmark: %s' % os.getcwd())
 
-    # K1: 进 efi_stub_common
-    ins(STUB, 'efi_status_t efi_stub_common(efi_handle_t handle,\n'
-              '\t\t\t     efi_loaded_image_t *image,\n'
-              '\t\t\t     unsigned long image_addr,\n'
-              '\t\t\t     char *cmdline_ptr)\n{\n',
-        mark('K1 stub_common'))
+    gop = os.path.join(SRC, 'gop.c')
+    s = rd(gop)
+    if 'minis_mark(int slot)' not in s:
+        anchor = 'static struct {\n'
+        if anchor not in s:
+            anchor = 'enum efi_cmdline_option {\n'
+        s = s.replace(anchor, HELPER + '\n' + anchor, 1)
+        wr(gop, s)
+        p('  注入 helper -> gop.c')
 
-    # K2/K3: 平台检查、primary display 之后
-    ins(STUB, '\t\treturn status;\n\n\tdpy = setup_primary_display();\n',
-        mark('K3 dpy ok'))
-    ins(STUB, '\tstatus = check_platform_features();\n\tif (status != EFI_SUCCESS)\n\t\treturn status;\n',
-        mark('K2 platform ok'))
+    hdr = os.path.join(SRC, 'efistub.h')
+    s = rd(hdr)
+    if 'void minis_mark(int slot);' not in s:
+        anchor = '\n#endif'
+        i = s.rfind(anchor)
+        if i < 0:
+            p('!! efistub.h 找不到 #endif'); sys.exit(1)
+        s = s[:i] + '\nvoid minis_mark(int slot);\n' + s[i:]
+        wr(hdr, s)
+        p('  注入原型 -> efistub.h')
 
-    # K4/K5: 交给内核 / 从内核返回
-    ins(STUB, '\tstatus = efi_boot_kernel(handle, image, image_addr, cmdline_ptr);\n',
-        mark('K5 back from kernel'))
-    ins(STUB, '\tinstall_memreserve_table();\n', mark('K4 boot_kernel'))
+    entry = os.path.join(SRC, 'efi-stub-entry.c')
+    ins(entry, '\tWRITE_ONCE(efi_system_table, systab);\n', '', 0)
+
+    stub = os.path.join(SRC, 'efi-stub.c')
+    ins(stub, '\t\t\t     char *cmdline_ptr)\n{\n', '', 1)
+    # S2：check_platform_features 成功之后
+    a2 = '\tif (status != EFI_SUCCESS)\n\t\treturn status;\n'
+    s = rd(stub)
+    if 'minis_mark(2)' not in s:
+        i = s.find('\tstatus = check_platform_features();')
+        if i < 0:
+            p('!! 找不到 check_platform_features'); sys.exit(1)
+        j = s.find(a2, i)
+        if j < 0:
+            p('!! 找不到 S2 锚点'); sys.exit(1)
+        k = j + len(a2)
+        s = s[:k] + '\tminis_mark(2);\n' + s[k:]
+        wr(stub, s); p('  ok   efi-stub.c S2')
+
+    ins(stub, '\tdpy = setup_primary_display();\n', '', 3)
+    ins(stub, '\tinstall_memreserve_table();\n', '', 4)
+    s = rd(stub)
+    if 'minis_mark(5)' not in s:
+        a5 = '\tstatus = efi_boot_kernel(handle, image, image_addr, cmdline_ptr);\n'
+        if a5 not in s:
+            p('!! 找不到 efi_boot_kernel 调用'); sys.exit(1)
+        s = s.replace(a5, a5 + '\tminis_mark(5);\n', 1)
+        wr(stub, s); p('  ok   efi-stub.c S5')
+
+    p('done')
+
 
 if __name__ == '__main__':
     main()
