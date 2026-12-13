@@ -56,11 +56,11 @@ on:
         type: choice
         options: ["off", "on"]
       stubmark:
-        description: 'EFI stub 文字打点（MINIS K0..K5 打到 ConOut，判断 stub 走到哪一步；不需要帧缓冲）'
+        description: 'EFI stub 打点：on=GOP 方块 S0..S5；ret0=入口打 S0 后立即 return，用来验证 PE 入口是否真的被执行'
         required: false
         default: "off"
         type: choice
-        options: ["off", "on"]
+        options: ["off", "on", "ret0"]
       marks4:
         description: '面包屑 v4（__enable_mmu 内部打点）'
         required: false
@@ -129,6 +129,7 @@ jobs:
           PATCHES: ${{ inputs.patches }}
           FBMARK: ${{ inputs.fbmark }}
           STUBMARK: ${{ inputs.stubmark }}
+          STUBMARK_MODE: ${{ inputs.stubmark }}
         run: |
           cd src
           if [ "${TUNE:-off}" != off ]; then python3 "$GITHUB_WORKSPACE/ours/kernel/patch-skip.py"; fi
@@ -142,7 +143,7 @@ jobs:
           }
           # 帧缓冲色块阶梯：独立开关，patches=off 的 d 系列内核也能用
           if [ "${FBMARK:-off}" = on ]; then run fbmark python3 "$P/patch-fbmark.py"; fi
-          if [ "${STUBMARK:-off}" = on ]; then run stubmark python3 "$P/patch-stubmark.py"; fi
+          case ",on,ret0," in *",${STUBMARK:-off},"*) run stubmark python3 "$P/patch-stubmark.py";; esac
           # d 系列走 UEFI payload：诚哥要的是能真启动的干净内核，p 系列打点全部跳过
           if [ "${PATCHES:-on}" = on ]; then
           run marks4     python3 "$P/patch-marks4.py"

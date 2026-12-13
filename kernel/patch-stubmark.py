@@ -108,6 +108,31 @@ def main():
         p('  注入原型 -> efistub.h')
 
     entry = os.path.join(SRC, 'efi-stub-entry.c')
+    if os.environ.get('STUBMARK_MODE') == 'ret0':
+        #
+        # ret0：在 PE 入口先画 S0，然后立刻 return EFI_SUCCESS。
+        # 目的是验证 "固件 StartImage 真的跳进了这个 PE 入口" —— 判据在 UniXNU 侧：
+        # 屏幕上出现 KERNEL RETURNED + Success 就是被调用过；一直停在 HANDOFF 就是没进去。
+        #
+        s = rd(entry)
+        anchor = '\tWRITE_ONCE(efi_system_table, systab);\n'
+        if 'MINIS ret0' in s:
+            p('  skip ret0')
+        elif anchor not in s:
+            p('!! ret0 锚点缺失'); sys.exit(1)
+        else:
+            s = s.replace(
+                anchor,
+                anchor
+                + '\tminis_mark(0);\n'
+                + '\t/* MINIS ret0: prove the PE entry runs, then hand back */\n'
+                + '\treturn EFI_SUCCESS;\n',
+                1)
+            wr(entry, s)
+            p('  ok   ret0: efi_pe_entry 画 S0 后立即 return EFI_SUCCESS')
+        p('done (ret0)')
+        return
+
     ins(entry, '\tWRITE_ONCE(efi_system_table, systab);\n', '', 0)
 
     stub = os.path.join(SRC, 'efi-stub.c')
