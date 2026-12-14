@@ -1,18 +1,35 @@
 --- a/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
 +++ b/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
-@@ -304,7 +304,14 @@
+@@ -304,11 +304,29 @@
  
    mRecursiveException = TRUE;
  
 -  CharCount = AsciiSPrint (Buffer, sizeof (Buffer), "\n\n%a Exception at 0x%016lx\n", mExceptionTypeString[ExceptionType], SystemContext.SystemContextAArch64->ELR);
 +  CharCount = AsciiSPrint (Buffer, sizeof (Buffer),
-+                          "\n\n%a at %016lx\nESR %08lx FAR %016lx\nX8 %016lx SPSR %08lx\n",
++                          "\n\n%a at %016lx\n",
 +                          mExceptionTypeString[ExceptionType],
-+                          SystemContext.SystemContextAArch64->ELR,
-+                          SystemContext.SystemContextAArch64->ESR,
-+                          SystemContext.SystemContextAArch64->FAR,
-+                          SystemContext.SystemContextAArch64->X8,
-+                          SystemContext.SystemContextAArch64->SPSR);
++                          SystemContext.SystemContextAArch64->ELR);
    SerialPortWrite ((UINT8 *)Buffer, CharCount);
  
-   // Prepare a unicode buffer for ConOut, if applicable, in case the buffer
+-  // Prepare a unicode buffer for ConOut, if applicable, in case the buffer
+-  // gets reused.
++  // ConOut 一次只画 ~40 字符，分 3 段打。
++  UnicodeSPrintAsciiFormat (UnicodeBuffer, MAX_PRINT_CHARS, Buffer);
++  LogToConsole (UnicodeBuffer);
++
++  CharCount = AsciiSPrint (Buffer, sizeof (Buffer),
++                          "FAR %lx X8 %lx\n",
++                          SystemContext.SystemContextAArch64->FAR,
++                          SystemContext.SystemContextAArch64->X8);
++  SerialPortWrite ((UINT8 *)Buffer, CharCount);
++  UnicodeSPrintAsciiFormat (UnicodeBuffer, MAX_PRINT_CHARS, Buffer);
++  LogToConsole (UnicodeBuffer);
++
++  CharCount = AsciiSPrint (Buffer, sizeof (Buffer),
++                          "ESR %08lx SPSR %lx\n",
++                          SystemContext.SystemContextAArch64->ESR,
++                          SystemContext.SystemContextAArch64->SPSR);
++  SerialPortWrite ((UINT8 *)Buffer, CharCount);
+   UnicodeSPrintAsciiFormat (UnicodeBuffer, MAX_PRINT_CHARS, Buffer);
+ 
+   DEBUG_CODE_BEGIN ();
