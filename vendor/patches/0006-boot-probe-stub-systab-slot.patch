@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000006 Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Sun, 14 Dec 2026 23:30:00 +0800
+Subject: [PATCH 6/6] boot: probe the stub systab slot before and after the banner
+
+k30 dies in the EFI stub with x8 = 0x000B0C0F000B0C0F, which is exactly the
+GOP background colour pixel value written twice (mBackground in Ui.c), so the
+slot holding __efistub_efi_system_table (image offset 0x1733c60) looks like
+it was overwritten with DrawText's fill colour. Read that slot right after
+LoadImage and again after the banner is painted, and print both values as
+"S <before> <after>" under the banner to see where the overwrite happens.
+---
+--- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
+@@ -115,6 +115,7 @@
+   CHAR16                     *ExitData;
+   VOID                       *FirmwareFdt;
+   CHAR8                      Trace8[80];
++  UINT64                     SysTab;
+ 
+   UniXNULog ("boot: entry '%a' (%s)", (Entry->Id != NULL) ? Entry->Id : "?", Entry->Title);
+ 
+@@ -207,6 +208,20 @@
+     goto Done;
+   }
+ 
++  //
++  // Diagnostic (0006): snapshot the kernel stub's __efistub_efi_system_table
++  // slot (image offset 0x1733c60) right after LoadImage and again after the
++  // banner is painted, so the panel can tell whether the background fill of
++  // DrawText landed on the loaded image.
++  //
++  SysTab = 0;
++  if (!EFI_ERROR (gBS->HandleProtocol (Image, &gEfiLoadedImageProtocolGuid, (VOID **)&Loaded)) &&
++      (Loaded->ImageBase != NULL) &&
++      (Loaded->ImageSize > (0x1733c60 + 8)))
++  {
++    SysTab = *(UINT64 *)((UINT8 *)Loaded->ImageBase + 0x1733c60);
++  }
++
+   if ((Entry->Args != NULL) &&
+       !EFI_ERROR (gBS->HandleProtocol (Image, &gEfiLoadedImageProtocolGuid, (VOID **)&Loaded)))
+   {
+@@ -229,6 +244,9 @@
+     AsciiSPrint (Trace8, sizeof (Trace8), "H %lx %lx",
+       (UINT64)(UINTN)Loaded->ImageBase, (UINT64)(UINTN)Loaded->ImageSize);
+     UniXNUUiBootBanner (Trace8);
++    AsciiSPrint (Trace8, sizeof (Trace8), "S %lx %lx", SysTab,
++      *(UINT64 *)((UINT8 *)Loaded->ImageBase + 0x1733c60));
++    UniXNUUiBootLine (5, Trace8);
+   }
+   else
+   {
