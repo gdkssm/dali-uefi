@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000007 Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Sun, 14 Dec 2026 23:30:00 +0800
+Subject: [PATCH 7/7] boot: re-check the stub systab slot just before StartImage
+
+0006 showed the slot is still 0 after the banner, so the fill colour that
+shows up in x8 must be written later: the two UniXNUUiBootLine calls made
+between the banner and StartImage each DrawText and AllocatePool a buffer.
+Print the slot again right before StartImage, together with the address and
+size of the buffer DrawText used last, to see whether that buffer lands
+inside the loaded image.
+---
+--- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
+@@ -10,6 +10,12 @@
+ #include <Guid/Fdt.h>
+ #include <Protocol/UniXNULoader.h>
+ 
++//
++// Diagnostic (0007): most recent DrawText () buffer, defined in Ui.c.
++//
++extern VOID   *UniXNUUiLastDrawBuffer;
++extern UINTN   UniXNUUiLastDrawSize;
++
+ STATIC
+ EFI_STATUS
+ RunAction (
+@@ -244,9 +250,6 @@
+     AsciiSPrint (Trace8, sizeof (Trace8), "H %lx %lx",
+       (UINT64)(UINTN)Loaded->ImageBase, (UINT64)(UINTN)Loaded->ImageSize);
+     UniXNUUiBootBanner (Trace8);
+-    AsciiSPrint (Trace8, sizeof (Trace8), "S %lx %lx", SysTab,
+-      *(UINT64 *)((UINT8 *)Loaded->ImageBase + 0x1733c60));
+-    UniXNUUiBootLine (5, Trace8);
+   }
+   else
+   {
+@@ -254,6 +257,16 @@
+   }
+ 
+   UniXNUUiBootLine (4, "boot: StartImage -> kernel");
++  if (!EFI_ERROR (gBS->HandleProtocol (Image, &gEfiLoadedImageProtocolGuid,
++                                      (VOID **)&Loaded)) && (Loaded->ImageBase != NULL))
++  {
++    AsciiSPrint (Trace8, sizeof (Trace8), "S %lx %lx", SysTab,
++      *(UINT64 *)((UINT8 *)Loaded->ImageBase + 0x1733c60));
++    UniXNUUiBootLine (5, Trace8);
++    AsciiSPrint (Trace8, sizeof (Trace8), "B %lx %lx",
++      (UINT64)(UINTN)UniXNUUiLastDrawBuffer, (UINT64)(UINTN)UniXNUUiLastDrawSize);
++    UniXNUUiBootLine (6, Trace8);
++  }
+   ExitData     = NULL;
+   ExitDataSize = 0;
+   Status       = gBS->StartImage (Image, &ExitDataSize, &ExitData);
+--- a/package/UniXNUPkg/Library/UniXNULib/Ui.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Ui.c
+@@ -26,6 +26,13 @@
+ //
+ STATIC UNIXNU_UI  *mBootUi = NULL;
+ 
++//
++// Diagnostic (0007): address/size of the buffer the most recent DrawText ()
++// call allocated, so callers can see whether the pool overlap the image.
++//
++VOID   *UniXNUUiLastDrawBuffer = NULL;
++UINTN   UniXNUUiLastDrawSize   = 0;
++
+ STATIC
+ VOID
+ TraceToFile (
+@@ -113,6 +120,9 @@
+   if (Buffer == NULL) {
+     return 0;
+   }
++
++  UniXNUUiLastDrawBuffer = Buffer;
++  UniXNUUiLastDrawSize   = W * Ch * sizeof (EFI_GRAPHICS_OUTPUT_BLT_PIXEL);
+ 
+   for (Index = 0; Index < W * Ch; Index++) {
+     Buffer[Index] = Background;
