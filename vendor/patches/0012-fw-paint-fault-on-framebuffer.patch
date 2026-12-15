@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000012 Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Tue, 15 Dec 2026 23:55:00 +0800
+Subject: [PATCH 12/12] fw: paint the fault (ELR/FAR/ESR) straight to the GOP
+ framebuffer in the exception handler
+
+ConOut is invisible on dali, so a firmware exception looks like a hang.
+Write directly to the identity-mapped framebuffer 0xFC990000 (1280 wide):
+top 10 rows white = exception fired, then three rows of 64 bit-cells for
+ELR / FAR / ESR (bit i at x = i*16, 40 px tall, white = 1).
+---
+--- a/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
++++ b/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
+@@ -304,6 +304,39 @@
+ 
+   mRecursiveException = TRUE;
+ 
++  // Dump the fault to the GOP framebuffer directly (identity mapped).
++  // top 10 rows white = exception fired; then 3 rows of 64 bit-cells:
++  // ELR / FAR / ESR, bit i at x = i*16, 40 px tall, white = 1.
++  {
++    volatile UINT32  *Fb = (volatile UINT32 *)(UINTN)0xFC990000;
++    UINTN            I;
++    UINTN            J;
++    UINTN            K;
++    UINTN            Row;
++    UINT64           V;
++
++    for (I = 0; I < 200 * 1280; I++) {
++      Fb[I] = 0;
++    }
++    for (I = 0; I < 1280; I++) {
++      Fb[I] = 0x00FFFFFF;
++    }
++    for (Row = 0; Row < 3; Row++) {
++      V = (Row == 0) ? SystemContext.SystemContextAArch64->ELR :
++          (Row == 1) ? SystemContext.SystemContextAArch64->FAR :
++                       SystemContext.SystemContextAArch64->ESR;
++      for (I = 0; I < 64; I++) {
++        if (((V >> I) & 1) != 0) {
++          for (K = 0; K < 40; K++) {
++            for (J = 0; J < 16; J++) {
++              Fb[(20 + Row * 50 + K) * 1280 + I * 16 + J] = 0x00FFFFFF;
++            }
++          }
++        }
++      }
++    }
++  }
++
+   CharCount = AsciiSPrint (Buffer, sizeof (Buffer),
+                           "\n\n%a at %016lx\n",
+                           mExceptionTypeString[ExceptionType],
+--
+2.43.0
