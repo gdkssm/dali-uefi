@@ -167,6 +167,86 @@ def main():
         wr(hdr, s)
         p('  注入原型 -> efistub.h')
 
+    if os.environ.get('STUBMARK_MODE') == 'slotprobe':
+        #
+        # slotprobe：用 efi_printk 在各关键步骤前后打印 efi_system_table 槽位值。
+        # 所有打印都经 ConOut 走 GOP 直刷屏（不依赖 Blt），与之前的 minis_mark 方块不同。
+        #
+        def slot_print(tag):
+            fmt = 'P%02d %%lx\\n' % tag
+            return ('\t/* MINIS slotprobe */\n'
+                    '\t{ extern unsigned long minis_slot_read(void); '
+                    'efi_printk("%s", minis_slot_read()); }\n'
+                    % fmt)
+
+        helper = (
+            '/* ---- MINIS slot probe ---- */\n'
+            'unsigned long minis_slot_read(void);\n'
+            'unsigned long minis_slot_read(void)\n'
+            '{\n'
+            '\treturn (unsigned long)efi_system_table;\n'
+            '}\n'
+        )
+        gop = os.path.join(SRC, 'gop.c')
+        g = rd(gop)
+        if 'MINIS slot probe' not in g:
+            a = '/* ---- MINIS stub mark: GOP Blt white square ---- */'
+            if a not in g:
+                p('!! slotprobe 找不到 HELPER 锚点'); sys.exit(1)
+            g = g.replace(a, helper + '\n' + a, 1)
+            wr(gop, g); p('  ok   slotprobe helper -> gop.c')
+
+        stub = os.path.join(SRC, 'efi-stub.c')
+        s = rd(stub)
+        if 'MINIS slotprobe' in s:
+            p('  skip slotprobe (stub)')
+        else:
+            a_entry = ('\t\t\t     char *cmdline_ptr)\n{\n'.replace('\\t', '\t'))
+            a_entry = (a_entry.replace('\\n', '\n').replace('\\t', '\t'))
+            if a_entry not in s:
+                p('!! slotprobe 入口锚点缺失'); sys.exit(1)
+            s = s.replace(a_entry, a_entry + slot_print(1), 1)
+
+            a2 = '\tif (status != EFI_SUCCESS)\n\t\treturn status;\n'
+            i = s.find('\tstatus = check_platform_features();')
+            if i < 0: p('!! 找不到 check_platform_features'); sys.exit(1)
+            j = s.find(a2, i)
+            if j < 0: p('!! 找不到 S2 锚点'); sys.exit(1)
+            k = j + len(a2)
+            s = s[:k] + slot_print(2) + s[k:]
+
+            for tag, a in ((3, '\tdpy = setup_primary_display();\n'),
+                           (4, '\tinstall_memreserve_table();\n')):
+                if a not in s:
+                    p('!! slotprobe 锚点缺失: %r' % a); sys.exit(1)
+                s = s.replace(a, a + slot_print(tag), 1)
+
+            a5 = '\tstatus = efi_boot_kernel(handle, image, image_addr, cmdline_ptr);\n'
+            if a5 not in s:
+                p('!! 找不到 efi_boot_kernel 调用'); sys.exit(1)
+            s = s.replace(a5, slot_print(5) + a5, 1)
+            wr(stub, s); p('  ok   slotprobe -> efi-stub.c')
+
+        fdt = os.path.join(SRC, 'fdt.c')
+        f = rd(fdt)
+        if 'MINIS slotprobe' not in f:
+            a = ('efi_status_t efi_boot_kernel(void *handle, efi_loaded_image_t *image,\n'
+                 '\t\t\t     unsigned long kernel_addr, char *cmdline_ptr)\n{\n'
+                 '\tunsigned long fdt_addr;\n'
+                 '\tefi_status_t status;\n\n')
+            if a not in f:
+                p('!! slotprobe fdt.c 入口锚点缺失'); sys.exit(1)
+            f = f.replace(a, a + slot_print(6), 1)
+            a2 = ('\tunsigned long fdt_size = 0;\n\n')
+            if f.count(a2) < 1:
+                p('!! slotprobe fdt.c novamap 锚点缺失'); sys.exit(1)
+            f = f.replace(a2, a2 + slot_print(7), 1)
+            wr(fdt, f); p('  ok   slotprobe -> fdt.c')
+        else:
+            p('  skip slotprobe (fdt.c)')
+        p('done (slotprobe)')
+        return
+
     if os.environ.get('STUBMARK_MODE') == 'kmark':
         #
         # kmark：一次启动同时回答两个问题
