@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000010 Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Tue, 15 Dec 2026 22:25:00 +0800
+Subject: [PATCH 10/10] boot: mark the steps between LoadImage and the banner
+
+k35 showed F begin / F Success 1A4AA00 / L2 begin / L2 0 ..., so
+LoadImage from the caller's buffer does return EFI_SUCCESS. The panel then
+stops before the banner (nothing was cleared, no H line). Mark the steps in
+between: P1 ok after FreePool(ImageBuf), P2 ok after FreePool(Path),
+T begin / T sys-tab around the LoadedImage probe read.
+---
+--- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
+@@ -211,8 +211,10 @@
+     AsciiSPrint (Trace8, sizeof (Trace8), "L2 %r %lx", Status, (UINT64)(UINTN)Image);
+     UniXNUUiBootLine (11, Trace8);
+     gBS->FreePool (ImageBuf);
++    UniXNUUiBootLine (12, "P1 ok");
+   }
+   FreePool (Path);
++  UniXNUUiBootLine (13, "P2 ok");
+   if (EFI_ERROR (Status)) {
+     if ((Status == EFI_SECURITY_VIOLATION) && (Image != NULL)) {
+       gBS->UnloadImage (Image);
+@@ -237,12 +239,16 @@
+   // DrawText landed on the loaded image.
+   //
+   SysTab = 0;
++  UniXNUUiBootLine (14, "T begin");
+   if (!EFI_ERROR (gBS->HandleProtocol (Image, &gEfiLoadedImageProtocolGuid, (VOID **)&Loaded)) &&
+       (Loaded->ImageBase != NULL) &&
+       (Loaded->ImageSize > (0x1733c60 + 8)))
+   {
+     SysTab = *(UINT64 *)((UINT8 *)Loaded->ImageBase + 0x1733c60);
+   }
++
++  AsciiSPrint (Trace8, sizeof (Trace8), "T %lx", SysTab);
++  UniXNUUiBootLine (15, Trace8);
+ 
+   if ((Entry->Args != NULL) &&
+       !EFI_ERROR (gBS->HandleProtocol (Image, &gEfiLoadedImageProtocolGuid, (VOID **)&Loaded)))
+--
+2.43.0
