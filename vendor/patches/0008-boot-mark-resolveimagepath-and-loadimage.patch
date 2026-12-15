@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000008 Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Tue, 15 Dec 2026 22:00:00 +0800
+Subject: [PATCH 8/8] boot: mark ResolveImagePath and LoadImage on the panel
+
+k33 (slotprobe Image) freezes right after the fb/dt trace lines, before the
+H banner, so nothing tells whether it sits in UniXNUResolveImagePath, in
+LoadImage, or between them. Draw three more trace lines around LoadImage.
+---
+--- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
+--- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
+@@ -194,8 +194,13 @@
+     goto Done;
+   }
+ 
++  UniXNUUiBootLine (7, "R ok");
++
+   Image  = NULL;
++  UniXNUUiBootLine (8, "L begin");
+   Status = gBS->LoadImage (FALSE, ImageHandle, Path, NULL, 0, &Image);
++  AsciiSPrint (Trace8, sizeof (Trace8), "L %r", Status);
++  UniXNUUiBootLine (9, Trace8);
+   FreePool (Path);
+   if (EFI_ERROR (Status)) {
+     if ((Status == EFI_SECURITY_VIOLATION) && (Image != NULL)) {
+--
+2.43.0
