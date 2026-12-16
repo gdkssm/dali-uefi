@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000013 Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Wed, 16 Dec 2026 21:30:00 +0800
+Subject: [PATCH 13/13] fw: clean the D-cache after painting the fault report
+
+DisplayDxe does WriteBackDataCacheRange after its Blt, so raw pixel stores
+stay in cache and never reach the panel. Clean the painted 200 rows by MVA
+(ArmCleanDataCacheEntryByMVA) in the exception handler.
+---
+--- a/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
++++ b/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
+@@ -335,6 +335,11 @@
+         }
+       }
+     }
++
++    // DisplayDxe cleans the D-cache after its Blt; raw stores stay cached.
++    for (I = 0; I < 200 * 1280 * 4; I += 64) {
++      ArmCleanDataCacheEntryByMVA ((UINTN)Fb + I);
++    }
+   }
+ 
+   CharCount = AsciiSPrint (Buffer, sizeof (Buffer),
+--
+2.43.0
