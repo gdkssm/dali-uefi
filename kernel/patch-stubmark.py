@@ -203,7 +203,7 @@ void minis_log_flush(void)
 		if (bio->write(bio, m->media_id, lba, 1,
 			       minis_blk_buf) == EFI_SUCCESS) {
 			if (bio->flush)
-				bio->flush(bio);
+				((void (__efiapi *)(struct minis_bio *))bio->flush)(bio);
 			break;
 		}
 	}
