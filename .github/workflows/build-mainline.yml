@@ -56,11 +56,11 @@ on:
         type: choice
         options: ["off", "on"]
       stubmark:
-        description: 'EFI stub 打点：on=GOP 方块 S0..S5；ret0=入口 return；preboot=efi_boot_kernel 前 return；kmark=全屏蓝/绿 + head.S 直写帧缓冲；slotprobe=efi_printk 打印槽位 P01..P07'
+        description: 'EFI stub 打点：on=GOP 方块 S0..S5；ret0=入口 return；retstep=分步返回码查 systab 槽位（Aborted/Device Error/Unsupported）；preboot=efi_boot_kernel 前 return；kmark=全屏蓝/绿 + head.S 直写帧缓冲；slotprobe=efi_printk 打印槽位 P01..P07'
         required: false
         default: "off"
         type: choice
-        options: ["off", "on", "ret0", "preboot", "kmark", "slotprobe"]
+        options: ["off", "on", "ret0", "retstep", "preboot", "kmark", "slotprobe"]
       marks4:
         description: '面包屑 v4（__enable_mmu 内部打点）'
         required: false
