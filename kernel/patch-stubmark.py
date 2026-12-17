@@ -497,24 +497,26 @@ def main():
                 ('\t\t\t EFI_RT_SUPPORTED_SET_VIRTUAL_ADDRESS_MAP);\n', 'EFI_ACCESS_DENIED', 'rtsvc'),
                 ('\tinstall_memreserve_table();\n', 'EFI_NOT_FOUND', 'memres'),
             ]
+            blklog = os.environ.get('STUBMARK_BLKLOG') == 'on'
             for i, (a, code, name) in enumerate(steps, 1):
                 if a not in body:
                     p('!! retstep2 锚点缺失: %r' % a[:50]); sys.exit(1)
                 tag = 'S%d %s' % (i, name)
-                body = body.replace(
-                    a,
-                    a
-                    + '\t/* MINIS retstep2 */\n'
-                    + '\tif (READ_ONCE(efi_system_table) != minis_st0) {\n'
-                    + '\t\tminis_log("%s BAD");\n' % tag
-                    + '\t\tminis_log_flush();\n'
-                    + '\t\treturn %s;\n' % code
-                    + '\t}\n'
-                    + '\tminis_log("%s ok");\n' % tag
-                    + '\tminis_log_flush();\n',
-                    1)
+                if blklog:
+                    extra = (
+                        '\tif (READ_ONCE(efi_system_table) != minis_st0) {\n'
+                        '\t\tminis_log("%s BAD");\n' % tag
+                        + '\t\tminis_log_flush();\n'
+                        + '\t\treturn %s;\n' % code
+                        + '\t}\n'
+                        + '\tminis_log("%s ok");\n' % tag
+                        + '\tminis_log_flush();\n')
+                else:
+                    extra = ('\tif (READ_ONCE(efi_system_table) != minis_st0)\n'
+                             '\t\treturn %s;\n' % code)
+                body = body.replace(a, a + '\t/* MINIS retstep2 */\n' + extra, 1)
             boot_call = '\tstatus = efi_boot_kernel(handle, image, image_addr, cmdline_ptr);\n'
-            if boot_call in body:
+            if blklog and boot_call in body:
                 body = body.replace(
                     boot_call,
                     '\tminis_log("S9 all ok -> efi_boot_kernel");\n'
@@ -526,7 +528,9 @@ def main():
             e = rd(entry_p)
             e_anchor = '\tWRITE_ONCE(efi_system_table, systab);\n'
             e_img = '\tkernel_image_offset = image_addr - (unsigned long)image->image_base;\n'
-            if 'MINIS elog' in e:
+            if not blklog:
+                p('  skip retstep2 (entry log off)')
+            elif 'MINIS elog' in e:
                 p('  skip retstep2 (entry)')
             elif e_anchor not in e or e_img not in e:
                 p('!! retstep2 entry 锚点缺失'); sys.exit(1)
