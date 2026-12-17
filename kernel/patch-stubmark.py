@@ -288,6 +288,43 @@ def main():
         return
 
     entry = os.path.join(SRC, 'efi-stub-entry.c')
+    if os.environ.get('STUBMARK_MODE') == 'retstep':
+        #
+        # retstep：分步用返回码回答"efi_system_table 槽位何时被覆盖"。
+        #   固件把 StartImage 返回值画成文字，所以返回码就是读数：
+        #     Aborted       -> WRITE_ONCE 之后立刻读，槽位已经不对
+        #     Device Error  -> handle_kernel_image 之后不对（重定位/分配过程中被踩）
+        #     Unsupported   -> 进入 efi_stub_common 之前一直完好，问题在 stub 内部
+        s = rd(entry)
+        anchor = '\tWRITE_ONCE(efi_system_table, systab);\n'
+        a_after_img = '\tkernel_image_offset = image_addr - (unsigned long)image->image_base;\n'
+        a_call = '\tstatus = efi_stub_common(handle, image, image_addr, cmdline_ptr);\n'
+        if 'MINIS retstep' in s:
+            p('  skip retstep')
+        elif anchor not in s or a_after_img not in s or a_call not in s:
+            p('!! retstep 锚点缺失'); sys.exit(1)
+        else:
+            s = s.replace(
+                anchor,
+                anchor
+                + '\t/* MINIS retstep 1: right after publish */\n'
+                + '\tif (READ_ONCE(efi_system_table) != systab)\n'
+                + '\t\treturn EFI_ABORTED;\n',
+                1)
+            s = s.replace(
+                a_after_img,
+                a_after_img
+                + '\t/* MINIS retstep 2: after handle_kernel_image */\n'
+                + '\tif (READ_ONCE(efi_system_table) != systab)\n'
+                + '\t\treturn EFI_DEVICE_ERROR;\n'
+                + '\t/* MINIS retstep 3: healthy before efi_stub_common */\n'
+                + '\treturn EFI_UNSUPPORTED;\n',
+                1)
+            wr(entry, s)
+            p('  ok   retstep: 分步返回码检查 efi_system_table 槽位')
+        p('done (retstep)')
+        return
+
     if os.environ.get('STUBMARK_MODE') == 'ret0':
         #
         # ret0：在 PE 入口先画 S0，然后立刻 return EFI_SUCCESS。

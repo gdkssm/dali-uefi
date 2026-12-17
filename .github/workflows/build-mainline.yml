@@ -143,7 +143,7 @@ jobs:
           }
           # 帧缓冲色块阶梯：独立开关，patches=off 的 d 系列内核也能用
           if [ "${FBMARK:-off}" = on ]; then run fbmark python3 "$P/patch-fbmark.py"; fi
-          case ",on,ret0,preboot,kmark,slotprobe," in *",${STUBMARK:-off},"*) run stubmark python3 "$P/patch-stubmark.py";; esac
+          case ",on,ret0,retstep,preboot,kmark,slotprobe," in *",${STUBMARK:-off},"*) run stubmark python3 "$P/patch-stubmark.py";; esac
           # d 系列走 UEFI payload：诚哥要的是能真启动的干净内核，p 系列打点全部跳过
           if [ "${PATCHES:-on}" = on ]; then
           run marks4     python3 "$P/patch-marks4.py"
