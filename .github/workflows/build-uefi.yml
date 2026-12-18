@@ -94,7 +94,7 @@ jobs:
           # 用 patch(1) 而不是 git apply：源码缓存恢复出来的树 index 与工作区
           # 不一致（缓存不含完整 .git 状态），git apply 会报 "does not match index"。
           for P in "$GITHUB_WORKSPACE"/src/vendor/patches/*.patch; do
-            case "$(basename "$P")" in *fw-*) continue ;; esac
+            case "$(basename "$P")" in *fw-*|*uefi-*) continue ;; esac
             echo "--- $(basename "$P")"
             if patch -p1 -d UniXNU -R --dry-run -s -f -i "$P" >/dev/null 2>&1; then
               echo "already applied, skipping"
@@ -111,6 +111,17 @@ jobs:
               echo "already applied, skipping"
             else
               patch -p1 -d uefi/Mu_Basecore --batch -s -i "$P"
+              FW_PATCHED=1
+            fi
+          done
+          # 平台侧补丁（文件名含 uefi-）打到 uefi 仓库根（UEFI-Dali，含 daliPkg）
+          for P in "$GITHUB_WORKSPACE"/src/vendor/patches/*uefi-*.patch; do
+            [ -e "$P" ] || continue
+            echo "--- uefi: $(basename "$P")"
+            if patch -p1 -d uefi -R --dry-run --batch -s -f -i "$P" >/dev/null 2>&1; then
+              echo "already applied, skipping"
+            else
+              patch -p1 -d uefi --batch -s -i "$P"
               FW_PATCHED=1
             fi
           done
