@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000018 Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Fri, 18 Dec 2026 21:55:00 +0800
+Subject: [PATCH 18/18] fw: mark the tail of CoreFreePool
+
+k49 painted 23 (CoreInternalFreePool returned) but "P1 ok" still does not
+appear, so the stall is in the rest of CoreFreePool or between it and the
+caller. Mark:
+24 after CoreUpdateProfile
+25 after InstallMemoryAttributesTableOnMemoryAllocation
+26 just before CoreFreePool returns Status
+---
+--- a/MdeModulePkg/Core/Dxe/Mem/Pool.c
++++ b/MdeModulePkg/Core/Dxe/Mem/Pool.c
+@@ -614,9 +614,12 @@
+       Buffer,
+       NULL
+       );
++    FwStage (24); // MINIS-DIAG
+     InstallMemoryAttributesTableOnMemoryAllocation (PoolType);
+-  }
+-
++    FwStage (25); // MINIS-DIAG
++  }
++
++  FwStage (26); // MINIS-DIAG
+   return Status;
+ }
+ 
