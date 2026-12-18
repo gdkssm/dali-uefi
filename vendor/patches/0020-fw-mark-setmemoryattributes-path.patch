@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000020 Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Fri, 18 Dec 2026 22:20:00 +0800
+Subject: [PATCH 20/20] fw: mark ApplyMemoryProtectionPolicy -> SetMemoryAttributes
+
+k51 stopped at 26 (CoreFreePool returned), hang is after that, probably in a
+later pool call hitting ApplyMemoryProtectionPolicy or SetMemoryAttributes.
+FwStage only exists in the DxeCore module, so only MemoryProtection.c is
+marked: 29 policy enabled, 30 NX attribute resolved, 31 before
+gCpu->SetMemoryAttributes, 32 after it returns.
+Also touch ArmMmuLibCore.c with a comment so the cached object is rebuilt
+(an earlier experiment left FwStage references in the build cache).
+---
+--- a/MdeModulePkg/Core/Dxe/Misc/MemoryProtection.c
++++ b/MdeModulePkg/Core/Dxe/Misc/MemoryProtection.c
+@@ -1577,6 +1577,8 @@
+   @return other             Return value of gCpu->SetMemoryAttributes()
+ 
+ **/
++extern void FwStage (UINTN Stage);
++
+ EFI_STATUS
+ EFIAPI
+ ApplyMemoryProtectionPolicy (
+@@ -1619,6 +1621,8 @@
+     return EFI_SUCCESS;
+   }
+ 
++  FwStage (29);
++
+   //
+   // Don't overwrite Guard pages, which should be the first and/or last page,
+   // if any.
+@@ -1648,6 +1652,8 @@
+   //
+   NewAttributes = GetPermissionAttributeForMemoryType (NewType);
+ 
++  FwStage (30);
++
+   // MU_CHANGE - Start - Enforce that the Core returns memory with expected attributes
+   // Ensure that the memory has the expected attributes by skipping the Edk2 checks.
+   // Compat mode, Memory Attributes Protocol, Cpu Arch are all able to
+@@ -1664,5 +1670,12 @@
+   // }
+   // MU_CHANGE - End - Enforce that the Core returns memory with expected attribute
+ 
+-  return gCpu->SetMemoryAttributes (gCpu, Memory, Length, NewAttributes);
++  FwStage (31);
++  {
++    EFI_STATUS  FwStageStatus;
++
++    FwStageStatus = gCpu->SetMemoryAttributes (gCpu, Memory, Length, NewAttributes);
++    FwStage (32);
++    return FwStageStatus;
++  }
+ }
+--- a/UefiCpuPkg/Library/ArmMmuLib/AArch64/ArmMmuLibCore.c
++++ b/UefiCpuPkg/Library/ArmMmuLib/AArch64/ArmMmuLibCore.c
+@@ -30,6 +30,7 @@
+ #include <Library/DebugLib.h>
+ #include <Library/HobLib.h>
+ #include "ArmMmuLibInternal.h"
++// MINIS-DIAG 0020: touch to invalidate cached ArmMmuLibCore.obj
+ 
+ STATIC  ARM_REPLACE_LIVE_TRANSLATION_ENTRY  mReplaceLiveEntryFunc = ArmReplaceLiveTranslationEntry;
+ 
