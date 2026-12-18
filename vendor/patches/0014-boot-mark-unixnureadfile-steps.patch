@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000014 Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Fri, 18 Dec 2026 19:00:00 +0800
+Subject: [PATCH 14/14] volume: mark the steps inside UniXNUReadFile on the panel
+
+k45 stops on the panel after "R ok" / "F begin" and never prints the
+F result line, so the stall is inside UniXNUReadFile. Mark OpenPath,
+GetInfo, the buffer allocation and File->Read with lines 17-20.
+---
+--- a/package/UniXNUPkg/Library/UniXNULib/Volume.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Volume.c
+@@ -216,6 +216,8 @@
+     return Status;
+   }
+ 
++  UniXNUUiBootLine (17, "V open ok");
++
+   Info = GetInfo (File);
+   if (Info == NULL) {
+     File->Close (File);
+@@ -230,6 +232,7 @@
+ 
+   ReadSize = (UINTN)Info->FileSize;
+   FreePool (Info);
++  UniXNUUiBootLine (18, "V info ok");
+ 
+   //
+   // One spare zero byte so text files can be treated as C strings.
+@@ -239,9 +242,11 @@
+     File->Close (File);
+     return EFI_OUT_OF_RESOURCES;
+   }
++  UniXNUUiBootLine (19, "V alloc ok");
+ 
+   Status = File->Read (File, &ReadSize, Data);
+   File->Close (File);
++  UniXNUUiBootLine (20, "V read done");
+   if (EFI_ERROR (Status)) {
+     FreePool (Data);
+     return Status;
