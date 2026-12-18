@@ -1,0 +1,36 @@
+--- a/Platforms/Xiaomi/daliPkg/Drivers/DisplayDxe/DisplayDxe.c
++++ b/Platforms/Xiaomi/daliPkg/Drivers/DisplayDxe/DisplayDxe.c
+@@ -26,6 +26,9 @@
+ STATIC UINTN mScanoutCount, mMutexId, mRefreshCount;
+ STATIC UINT32 mMutexMask;
+ STATIC BOOLEAN mDirty, mRefreshActive, mObserveSubmit;
++STATIC CONST UINT8 mMiniDigits[10][5] = {
++  {7,5,5,5,7},{2,2,2,2,2},{7,1,7,4,7},{7,1,7,1,7},{5,5,7,1,1},
++  {7,4,7,1,7},{7,4,7,5,7},{7,1,1,2,2},{7,5,7,5,7},{7,5,7,1,7}};
+ STATIC EFI_EVENT mRefreshEvent, mExitEvent;
+ 
+ STATIC VOID EFIAPI StopRefresh (EFI_EVENT Event, VOID *Context) {
+@@ -35,6 +38,23 @@
+ STATIC VOID EFIAPI Refresh (EFI_EVENT Event, VOID *Context) {
+   UINT32 Status;
+   if (!mRefreshActive) { return; }
++  { // MINIS-DIAG 0022: paint refresh tick count (3 decimal digits) at x=1040,y=2440
++    UINT32 N = (UINT32)mRefreshCount, D[3];
++    D[2] = N % 10; N /= 10; D[1] = N % 10; N /= 10; D[0] = N % 10;
++    for (UINT32 I = 0; I < 3; I++) {
++      for (UINT32 R = 0; R < 5; R++) {
++        for (UINT32 C = 0; C < 3; C++) {
++          BOOLEAN On = (mMiniDigits[D[I]][R] >> (2 - C)) & 1;
++          for (UINT32 Y = 0; Y < 12; Y++) {
++            UINT32 *Row = (UINT32 *)(UINTN)(DALI_FB_BASE + (2440 + R * 12 + Y) * FB_PITCH + (1040 + I * 48 + C * 12) * 4);
++            for (UINT32 X = 0; X < 12; X++) { Row[X] = On ? 0xFFFFFFFF : 0; }
++          }
++        }
++      }
++    }
++    WriteBackDataCacheRange ((VOID *)(UINTN)(DALI_FB_BASE + 2440 * FB_PITCH), 60 * FB_PITCH);
++    MemoryFence ();
++  }
+   if (mObserveSubmit) {
+     DEBUG ((DEBUG_WARN, "DALI: frame completion sample submit=%lu DSI=%x mutex-en=%x/%x/%x/%x\n",
+       mRefreshCount, MmioRead32 (0x3249000C),
