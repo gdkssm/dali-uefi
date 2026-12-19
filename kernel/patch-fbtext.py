@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""fbtext：早期阶梯数字打点 → MMU 关时直写 GOP 帧缓冲 0xFC990000。
+"""fbtext：早期阶梯数字打点（替代色块）。
 
-与 fbmark 同样的锚点，但不画色块，改画大号十进制数字（5x7 点阵，每像素放大 24x）：
-步骤 n 在屏幕左上 y=16 处、x=16+(n-1)*160 画数字 n。
-数到几就是走到第几步：
-  1 primary_entry 入口
-  2 __pi_create_init_idmap 之后
-  3 init_kernel_el 之后
-  4 __primary_switch 入口
-  5 __cpu_setup 入口
-  6 __cpu_setup 尾部（mov_q x0, INIT_SCTLR_EL1_MMU_ON 之后，开 MMU 前最后一步）
+统一编号 1..9，白色大号数字（5x7 点阵 x24 倍），每个数字画两份：
+  y=16（帧缓冲顶部）和 y=2500（底部），防止位置/裁切误判。
 
-寄存器只动 x9-x16（x0..x8、x19..x29 不碰，与 fbmark 一致）。
-帧缓冲：1280x2772, stride 0x1400, a8r8g8b8，白色。
+stub 侧（C，MMU 开、缓存开，写后 dc cvac 刷到 PoC）：
+  1  efi_pe_entry 入口（抓到 GOP fb 地址后立刻画）
+  2  efi_exit_boot_services() 返回后（allocate_new_fdt_and_exit_boot 内）
+  3  efi_boot_kernel 里 efi_enter_kernel() 调用前（ExBS + svam 都过了）
+内核侧（asm，MMU 关，直写）：
+  4  primary_entry 入口
+  5  bl __pi_create_init_idmap 之后
+  6  bl init_kernel_el 之后
+  7  __primary_switch 入口
+  8  __cpu_setup 入口
+  9  __cpu_setup 尾部（mov_q x0, INIT_SCTLR_EL1_MMU_ON 之后）
+
+帧缓冲：0xFC990000, 1280x2772, stride 0x1400, a8r8g8b8，白色。
+内核 asm 例程只动 x9-x16，不碰 x0..x8、x19..x29。
 """
 import re
 import sys
@@ -21,8 +26,10 @@ FB = 0xFC990000
 STRIDE = 0x1400
 SCALE = 24
 TOP = 16
-LEFT = 16
-STEPX = 160
+TOP2 = 2500
+LEFT = 8
+STEPX = 138
+STEP_OFFSET = 3  # 内核步骤 n → 数字 n+3
 
 FONT = [
     0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E,  # 0
@@ -77,24 +84,27 @@ ROUTINE = (
 
 
 def marker(step):
-    x = LEFT + (step - 1) * STEPX
-    addr = FB + TOP * STRIDE + x * 4
-    return (
-        "\t/* DALI FBTEXT step %(n)d */\n"
-        "\tmovz\tx9, #%(a0)d\n"
-        "\tmovk\tx9, #%(a1)d, lsl #16\n"
-        "\tmovk\tx9, #%(a2)d, lsl #32\n"
-        "\tmov\tw10, #%(n)d\n"
-        "\tbl\tdali_fb_digit\n"
-    ) % {
-        'n': step,
-        'a0': addr & 0xFFFF,
-        'a1': (addr >> 16) & 0xFFFF,
-        'a2': (addr >> 32) & 0xFFFF,
-    }
+    digit = step + STEP_OFFSET
+    x = LEFT + (digit - 1) * STEPX
+    code = "\t/* DALI FBTEXT step %d (digit %d) */\n" % (step, digit)
+    for y in (TOP, TOP2):
+        addr = FB + y * STRIDE + x * 4
+        code += (
+            "\tmovz\tx9, #%(a0)d\n"
+            "\tmovk\tx9, #%(a1)d, lsl #16\n"
+            "\tmovk\tx9, #%(a2)d, lsl #32\n"
+            "\tmov\tw10, #%(n)d\n"
+            "\tbl\tdali_fb_digit\n"
+        ) % {
+            'n': digit,
+            'a0': addr & 0xFFFF,
+            'a1': (addr >> 16) & 0xFFFF,
+            'a2': (addr >> 32) & 0xFFFF,
+        }
+    return code
 
 
-def patch(path, anchors):
+def patch_asm(path, anchors):
     s = open(path).read()
     if 'DALI FBTEXT' in s:
         print('%s already patched' % path)
@@ -109,14 +119,14 @@ def patch(path, anchors):
     return s
 
 
-patch('arch/arm64/kernel/head.S', [
+patch_asm('arch/arm64/kernel/head.S', [
     (r"SYM_CODE_START\(primary_entry\)\n", 1),
     (r"^[ \t]*bl[ \t]+__pi_create_init_idmap\n", 2),
     (r"^[ \t]*bl[ \t]+init_kernel_el[^\n]*\n", 3),
     (r"SYM_FUNC_START_LOCAL\(__primary_switch\)\n", 4),
 ])
 
-patch('arch/arm64/mm/proc.S', [
+patch_asm('arch/arm64/mm/proc.S', [
     (r"SYM_FUNC_START\(__cpu_setup\)\n", 5),
     (r"^[ \t]*mov_q[ \t]+x0, INIT_SCTLR_EL1_MMU_ON\n", 6),
 ])
@@ -127,3 +137,113 @@ if 'DALI FBTEXT helper' not in s:
     s = s + ROUTINE
     open('arch/arm64/kernel/head.S', 'w').write(s)
     print('helper appended to head.S')
+
+# ---------------- stub 侧（C） ----------------
+
+STUB_HELPER = r'''
+/* DALI FBTEXT stub helper: 直写 GOP 帧缓冲画白色大号数字 */
+static unsigned long minis_fbd_base;
+static unsigned long minis_fbd_stride;
+static int minis_fbd_ready;
+static int minis_fbd_tried;
+
+static const unsigned char minis_fbd_font[10][7] = {
+	{0x0E,0x11,0x13,0x15,0x19,0x11,0x0E},
+	{0x04,0x0C,0x04,0x04,0x04,0x04,0x0E},
+	{0x0E,0x11,0x01,0x02,0x04,0x08,0x1F},
+	{0x1F,0x02,0x04,0x02,0x01,0x11,0x0E},
+	{0x02,0x06,0x0A,0x12,0x1F,0x02,0x02},
+	{0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E},
+	{0x06,0x08,0x10,0x1E,0x11,0x11,0x0E},
+	{0x1F,0x01,0x02,0x04,0x08,0x08,0x08},
+	{0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E},
+	{0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C},
+};
+
+void minis_fbd_capture(void)
+{
+	efi_graphics_output_protocol_t *gop;
+	efi_status_t st;
+
+	if (minis_fbd_tried)
+		return;
+	minis_fbd_tried = 1;
+	st = efi_bs_call(locate_protocol, &EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID,
+			 NULL, (void **)&gop);
+	if (st != EFI_SUCCESS || !gop || !gop->mode || !gop->mode->info)
+		return;
+	if (!gop->mode->frame_buffer_base)
+		return;
+	minis_fbd_base = gop->mode->frame_buffer_base;
+	minis_fbd_stride = gop->mode->info->pixels_per_scan_line * 4;
+	if (!minis_fbd_stride)
+		return;
+	minis_fbd_ready = 1;
+}
+
+static void minis_fbd_flush(unsigned long a0, unsigned long a1)
+{
+	a0 &= ~63UL;
+	for (; a0 < a1; a0 += 64)
+		asm volatile("dc cvac, %0" : : "r"(a0) : "memory");
+	asm volatile("dsb sy" ::: "memory");
+}
+
+void minis_fbd_mark(int digit)
+{
+	unsigned long x, y;
+	int r, c, sy, sx;
+
+	if (!minis_fbd_ready || digit < 0 || digit > 9)
+		return;
+	x = 8 + (unsigned long)(digit - 1) * 138;
+	for (y = 16; ; y = 2500) {
+		for (r = 0; r < 7; r++) {
+			unsigned char bits = minis_fbd_font[digit][r];
+			for (c = 0; c < 5; c++) {
+				volatile u32 *p;
+				if (!(bits & (0x10 >> c)))
+					continue;
+				p = (volatile u32 *)(minis_fbd_base + (y + r * 24) * minis_fbd_stride + (x + c * 24) * 4);
+				for (sy = 0; sy < 24; sy++) {
+					for (sx = 0; sx < 24; sx++)
+						p[sx] = 0xffffffff;
+					p += minis_fbd_stride / 4;
+				}
+			}
+		}
+		minis_fbd_flush(minis_fbd_base + y * minis_fbd_stride + x * 4,
+				minis_fbd_base + (y + 7 * 24) * minis_fbd_stride + (x + 5 * 24) * 4);
+		if (y == 2500)
+			break;
+	}
+}
+/* DALI FBTEXT stub helper end */
+'''
+
+
+def patch_stub(path, anchor, insert):
+    s = open(path).read()
+    if insert in s:
+        print('%s already has insert (stub)' % path)
+        return
+    m = re.search(anchor, s, re.M)
+    if not m:
+        sys.exit('stub anchor not found in %s: %s' % (path, anchor))
+    s = s[: m.end()] + insert + s[m.end():]
+    open(path, 'w').write(s)
+    print('stub patched: %s' % path)
+
+
+esrc = 'drivers/firmware/efi/libstub/efi-stub-entry.c'
+patch_stub(esrc, r"#include \"efistub\.h\"\n", STUB_HELPER)
+patch_stub(esrc, r"^[ \t]*WRITE_ONCE\(efi_system_table, systab\);\n",
+           "\n\tminis_fbd_capture();\n\tminis_fbd_mark(1);\n")
+
+fsrc = 'drivers/firmware/efi/libstub/fdt.c'
+patch_stub(fsrc, r"#include \"efistub\.h\"\n",
+           "\nextern void minis_fbd_capture(void);\nextern void minis_fbd_mark(int digit);\n")
+patch_stub(fsrc, r"^[ \t]*efi_info\(\"Exiting boot services\.\.\.\\n\"\);\n",
+           "\tminis_fbd_mark(2);\n")
+patch_stub(fsrc, r"^[ \t]*status = efi_exit_boot_services\(handle, &priv, exit_boot_func\);\n",
+           "\tminis_fbd_mark(3);\n")
