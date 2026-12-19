@@ -87,6 +87,9 @@ def marker(step):
     digit = step + STEP_OFFSET
     x = LEFT + (digit - 1) * STEPX
     code = "\t/* DALI FBTEXT step %d (digit %d) */\n" % (step, digit)
+    # bl dali_fb_digit clobbers x30: save caller LR in x17 (scratch in early asm)
+    # so __cpu_setup's `ret` still returns to primary_entry.
+    code += "\tmov\tx17, x30\n"
     for y in (TOP, TOP2):
         addr = FB + y * STRIDE + x * 4
         code += (
@@ -101,6 +104,7 @@ def marker(step):
             'a1': (addr >> 16) & 0xFFFF,
             'a2': (addr >> 32) & 0xFFFF,
         }
+    code += "\tmov\tx30, x17\n"
     return code
 
 
