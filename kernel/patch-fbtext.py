@@ -82,13 +82,28 @@ ROUTINE = (
 )
 
 
+def draw_asm(digit, x, y, color):
+    """kernel-side tiny draw block (uses x9,x10,w16,x12-x15; caller LR in x17 untouched)."""
+    addr = FB + y * STRIDE + x * 4
+    return (
+        "\tmovz\tw16, #%d\n"
+        "\tmovk\tw16, #%d, lsl #16\n"
+        "\tmovz\tx9, #%d\n"
+        "\tmovk\tx9, #%d, lsl #16\n"
+        "\tmovk\tx9, #%d, lsl #32\n"
+        "\tmov\tw10, #%d\n"
+        "\tbl\tdali_fb_digit\n"
+    ) % (color & 0xFFFF, (color >> 16) & 0xFFFF,
+         addr & 0xFFFF, (addr >> 16) & 0xFFFF, (addr >> 32) & 0xFFFF, digit)
+
+
 def marker(step=None, digit=None, ys=(TOP, TOP2), color=-1, x=None,
-           label=None, tail=None):
+           label=None, tail=None, pre=None):
     if digit is None:
         digit = step + STEP_OFFSET
     if x is None:
         x = LEFT + (digit - 1) * STEPX
-    code = "\t/* DALI FBTEXT step %s (digit %d) */\n" % (step, digit)
+    code = (pre or "") + "\t/* DALI FBTEXT step %s (digit %d) */\n" % (step, digit)
     if label:
         code = "\t.globl\t%s\n%s:\n" % (label, label) + code
     # bl dali_fb_digit clobbers x30: save caller LR in x17 (scratch in early asm)
@@ -119,6 +134,36 @@ def marker(step=None, digit=None, ys=(TOP, TOP2), color=-1, x=None,
     return code
 
 
+VBAR_INSTALL = (
+    "\t/* DALI FBTEXT k70: exception capture (row y=1600/2500 x=8) */\n"
+    "\tadr\tx17, minis_exc_vectors\n"
+    "\tmrs\tx16, CurrentEL\n"
+    "\tlsr\tx16, x16, #2\n"
+    "\tcmp\tx16, #2\n"
+    "\tb.lo\t38f\n"
+    "\tmsr\tvbar_el2, x17\n"
+    "38:\tmsr\tvbar_el1, x17\n"
+    "\tisb\n"
+)
+
+def exc_block():
+    # vector table (2KB aligned, 16 entries x 128B):
+    # slot group g=slot//4: 0=EL1t(SP0) 1=EL1h(SPx) 2=lower-EL AArch64 3=lower-EL AArch32 -> digit g+1
+    # exception type t=slot%4: sync=red irq=green fiq=blue serror=yellow
+    cols = (0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFF00)
+    c = "\n\t.text\n\t.balign 2048\n\t.globl\tminis_exc_vectors\nminis_exc_vectors:\n"
+    for i in range(16):
+        if i:
+            c += "\t.balign 128\n"
+        c += "\tb\tminis_exc_%d\n" % i
+    for i in range(16):
+        g, t = i // 4, i % 4
+        c += "\t/* exc slot %d (group %d type %d) */\nminis_exc_%d:\n" % (i, g, t, i)
+        c += draw_asm(g + 1, LEFT, 1600, cols[t])
+        c += draw_asm(g + 1, LEFT, 2500, cols[t])
+        c += "99:\tb\t99b\n"
+    return c
+
 def patch_asm(path, anchors):
     s = open(path).read()
     if 'DALI FBTEXT' in s:
@@ -142,7 +187,7 @@ def patch_asm(path, anchors):
 # 诊断色：红 = bl __cpu_setup 返回后（位于 b __primary_switch 之前），
 #         绿 = __enable_mmu 返回后（y=1900）。
 head_anchors = [
-    (r"SYM_CODE_START\(primary_entry\)\n", 1),
+    (r"SYM_CODE_START\(primary_entry\)\n", dict(step=1, pre=VBAR_INSTALL)),
     (r"^[ \t]*bl[ \t]+__pi_create_init_idmap\n", 2),
     (r"^[ \t]*bl[ \t]+init_kernel_el[^\n]*\n", 3),
     (r"SYM_FUNC_START_LOCAL\(__primary_switch\)\n", dict(step=4, digit=2, x=850)),
@@ -157,13 +202,13 @@ patch_asm('arch/arm64/kernel/head.S', head_anchors)
 patch_asm('arch/arm64/mm/proc.S', [
     (r"SYM_FUNC_START\(__cpu_setup\)\n", dict(step=5, color=0xFFFFFF00)),
     (r"^[ \t]*mov_q[ \t]+x0, INIT_SCTLR_EL1_MMU_ON\n",
-     dict(step=6, digit=9, color=0xFFFF00FF, tail="\tmov\tx30, x17\n\tb\tminis_cpu_setup_ret\n")),
+     dict(step=6, digit=9, color=0xFFFF00FF, tail=draw_asm(3, 8, 600, 0xFF00FFFF) + "\tmov\tx30, x17\n\tb\tminis_cpu_setup_ret\n")),
 ])
 
 # 公共绘制例程 + 字模追加到 head.S 末尾（只加一次）
 s = open('arch/arm64/kernel/head.S').read()
 if 'DALI FBTEXT helper' not in s:
-    s = s + ROUTINE
+    s = s + ROUTINE + exc_block()
     open('arch/arm64/kernel/head.S', 'w').write(s)
     print('helper appended to head.S')
 
