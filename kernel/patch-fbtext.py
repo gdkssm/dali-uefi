@@ -136,7 +136,8 @@ def marker(step=None, digit=None, ys=(TOP, TOP2), color=-1, x=None,
 
 VBAR_INSTALL = (
     "\t/* DALI FBTEXT k70: exception capture (row y=1600/2500 x=8) */\n"
-    "\tadr\tx17, minis_exc_vectors\n"
+    "\tadrp\tx17, minis_exc_vectors\n"
+    "\tadd\tx17, x17, :lo12:minis_exc_vectors\n"
     "\tmrs\tx16, CurrentEL\n"
     "\tlsr\tx16, x16, #2\n"
     "\tcmp\tx16, #2\n"
