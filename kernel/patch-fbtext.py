@@ -247,6 +247,26 @@ void minis_fbd_mark(int digit)
 		if (y == 2500)
 			break;
 	}
+	/* k68: 独立验证数字 7 本身能否显示（stub 侧画在 y=2300, x=650，橙色） */
+	if (digit == 1) {
+		x = 650; y = 2300;
+		for (r = 0; r < 7; r++) {
+			unsigned char bits = minis_fbd_font[7][r];
+			for (c = 0; c < 5; c++) {
+				volatile u32 *p;
+				if (!(bits & (0x10 >> c)))
+					continue;
+				p = (volatile u32 *)(minis_fbd_base + (y + r * 24) * minis_fbd_stride + (x + c * 24) * 4);
+				for (sy = 0; sy < 24; sy++) {
+					for (sx = 0; sx < 24; sx++)
+						p[sx] = 0xffff8000;
+					p += minis_fbd_stride / 4;
+				}
+			}
+		}
+		minis_fbd_flush(minis_fbd_base + y * minis_fbd_stride + x * 4,
+				minis_fbd_base + (y + 7 * 24) * minis_fbd_stride + (x + 5 * 24) * 4);
+	}
 }
 /* DALI FBTEXT stub helper end */
 '''
