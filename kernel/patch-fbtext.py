@@ -155,9 +155,9 @@ head_anchors = [
 patch_asm('arch/arm64/kernel/head.S', head_anchors)
 
 patch_asm('arch/arm64/mm/proc.S', [
-    (r"SYM_FUNC_START\(__cpu_setup\)\n", 5),
+    (r"SYM_FUNC_START\(__cpu_setup\)\n", dict(step=5, color=0xFFFFFF00)),
     (r"^[ \t]*mov_q[ \t]+x0, INIT_SCTLR_EL1_MMU_ON\n",
-     dict(step=6, digit=9, tail="\tmov\tx30, x17\n\tb\tminis_cpu_setup_ret\n")),
+     dict(step=6, digit=9, color=0xFFFF00FF, tail="\tmov\tx30, x17\n\tb\tminis_cpu_setup_ret\n")),
 ])
 
 # 公共绘制例程 + 字模追加到 head.S 末尾（只加一次）
@@ -235,8 +235,9 @@ void minis_fbd_mark(int digit)
 					continue;
 				p = (volatile u32 *)(minis_fbd_base + (y + r * 24) * minis_fbd_stride + (x + c * 24) * 4);
 				for (sy = 0; sy < 24; sy++) {
+					u32 col = (digit == 1) ? 0xff00ffff : 0xffffffff;
 					for (sx = 0; sx < 24; sx++)
-						p[sx] = 0xffffffff;
+						p[sx] = col;
 					p += minis_fbd_stride / 4;
 				}
 			}
