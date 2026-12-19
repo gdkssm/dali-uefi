@@ -55,6 +55,12 @@ on:
         default: "off"
         type: choice
         options: ["off", "on"]
+      fbtext:
+        description: '帧缓冲数字阶梯（MMU 关时直写 0xFC990000，左上画大号数字 1..6 表示执行深度；替代色块 fbmark，独立于 patches）'
+        required: false
+        default: "off"
+        type: choice
+        options: ["off", "on"]
       stubmark:
         description: 'EFI stub 打点：on=GOP 方块 S0..S5；ret0=入口 return；retstep=分步返回码查 systab 槽位（Aborted/Device Error/Unsupported）；preboot=efi_boot_kernel 前 return；kmark=全屏蓝/绿 + head.S 直写帧缓冲；slotprobe=efi_printk 打印槽位 P01..P07'
         required: false
@@ -128,6 +134,7 @@ jobs:
           FAULTVEC: ${{ inputs.faultvec }}
           PATCHES: ${{ inputs.patches }}
           FBMARK: ${{ inputs.fbmark }}
+          FBTEXT: ${{ inputs.fbtext }}
           STUBMARK: ${{ inputs.stubmark }}
           STUBMARK_MODE: ${{ inputs.stubmark }}
         run: |
@@ -143,6 +150,7 @@ jobs:
           }
           # 帧缓冲色块阶梯：独立开关，patches=off 的 d 系列内核也能用
           if [ "${FBMARK:-off}" = on ]; then run fbmark python3 "$P/patch-fbmark.py"; fi
+          if [ "${FBTEXT:-off}" = on ]; then run fbtext python3 "$P/patch-fbtext.py"; fi
           case ",on,ret0,retstep,retstep2,preboot,kmark,slotprobe," in *",${STUBMARK:-off},"*) run stubmark python3 "$P/patch-stubmark.py";; esac
           # d 系列走 UEFI payload：诚哥要的是能真启动的干净内核，p 系列打点全部跳过
           if [ "${PATCHES:-on}" = on ]; then
