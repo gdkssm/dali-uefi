@@ -18,87 +18,22 @@ on:
         default: "on"
         type: choice
         options: ["on", "off"]
-      nokaslr:
-        description: '关闭 KASLR（排 early_map_kernel 里的重定位）'
-        required: false
-        default: "off"
-        type: choice
-        options: ["on", "off"]
-      faultvec:
-        description: 'faultvec：开 MMU 前装裸异常向量，异常时关 MMU 把 ESR/FAR 写进 ramoops'
-        required: false
-        default: "off"
-        type: choice
-        options: ["on", "off"]
-      tune:
-        description: 'config 变体（加速编译后的假设开关）'
-        required: false
-        default: "base"
-        type: choice
-        options: ["base", "lse", "nobti", "lse_nobti", "pseudo_nmi",
-                  "skip_finalise", "skip_bootmode", "skip_inittask", "skip_all3"]
       efi:
         description: 'EFI stub（d 系列 UEFI payload 链路必需）+ simpledrm/fbcon 屏幕输出'
         required: false
         default: "off"
         type: choice
         options: ["on", "off"]
-      patches:
-        description: 'p 系列打点补丁（d 系列干净内核设 off）'
-        required: false
-        default: "on"
-        type: choice
-        options: ["on", "off"]
-      fbmark:
-        description: '帧缓冲色块阶梯（MMU 关时直写 0xFC990000，屏幕左上角数方块看执行深度；独立于 patches）'
-        required: false
-        default: "off"
-        type: choice
-        options: ["off", "on"]
       fbtext:
-        description: '帧缓冲数字阶梯（MMU 关时直写 0xFC990000，左上画大号数字 1..6 表示执行深度；替代色块 fbmark，独立于 patches）'
+        description: '帧缓冲数字阶梯（MMU 关时直写 0xFC990000，画大号数字/色块表示执行深度）'
         required: false
         default: "off"
         type: choice
         options: ["off", "on"]
-      stubmark:
-        description: 'EFI stub 打点：on=GOP 方块 S0..S5；ret0=入口 return；retstep=分步返回码查 systab 槽位（Aborted/Device Error/Unsupported）；preboot=efi_boot_kernel 前 return；kmark=全屏蓝/绿 + head.S 直写帧缓冲；slotprobe=efi_printk 打印槽位 P01..P07'
-        required: false
-        default: "off"
-        type: choice
-        options: ["off", "on", "ret0", "retstep", "retstep2", "preboot", "kmark", "slotprobe"]
-      marks4:
-        description: '面包屑 v4（__enable_mmu 内部打点）'
-        required: false
-        default: "off"
-        type: choice
-        options: ["on", "off"]
       rdinit:
         description: 'rdinit= passed to kernel (/nope forces early panic to land a pstore record)'
         required: false
         default: '/init'
-      nodaif:
-        description: 'keep DAIF masked in setup_arch'
-        type: boolean
-        default: false
-      markkl:
-        description: 'mm_init 标记（线性映射已就绪，验证是否进入 C 阶段）'
-        required: false
-        default: "off"
-        type: choice
-        options: ["on", "off"]
-      mmutest:
-        description: 'MMU 开关前后 ramoops 可写性测试'
-        required: false
-        default: "off"
-        type: choice
-        options: ["on", "off"]
-      scatter:
-        description: '散点打标（24 个互不相邻物理页写 ALSC，判定 B 槽执行深度）'
-        required: false
-        default: "off"
-        type: choice
-        options: ["on", "off"]
 
 jobs:
   build:
@@ -128,79 +63,12 @@ jobs:
 
       - name: probes
         env:
-          TUNE: ${{ inputs.tune }}
-          MMUTEST: ${{ inputs.mmutest }}
-          SCATTER: ${{ inputs.scatter }}
-          FAULTVEC: ${{ inputs.faultvec }}
-          PATCHES: ${{ inputs.patches }}
-          FBMARK: ${{ inputs.fbmark }}
           FBTEXT: ${{ inputs.fbtext }}
-          STUBMARK: ${{ inputs.stubmark }}
-          STUBMARK_MODE: ${{ inputs.stubmark }}
         run: |
           cd src
-          if [ "${TUNE:-off}" != off ]; then python3 "$GITHUB_WORKSPACE/ours/kernel/patch-skip.py"; fi
           P="$GITHUB_WORKSPACE/ours/kernel"
-          export BUILD_ID="$(git -C "$GITHUB_WORKSPACE/ours" rev-parse HEAD)"
-          echo "BUILD_ID=${BUILD_ID:0:8}"
-          rc=0
-          run() {
-            n=$1; shift
-            if out=$("$@" 2>&1); then echo "  ok   $n"; else echo "  FAIL $n: $(echo "$out" | head -2)"; rc=1; fi
-          }
-          # 帧缓冲色块阶梯：独立开关，patches=off 的 d 系列内核也能用
-          if [ "${FBMARK:-off}" = on ]; then run fbmark python3 "$P/patch-fbmark.py"; fi
-          if [ "${FBTEXT:-off}" = on ]; then run fbtext python3 "$P/patch-fbtext.py"; fi
-          case ",on,ret0,retstep,retstep2,preboot,kmark,slotprobe," in *",${STUBMARK:-off},"*) run stubmark python3 "$P/patch-stubmark.py";; esac
-          # d 系列走 UEFI payload：诚哥要的是能真启动的干净内核，p 系列打点全部跳过
-          if [ "${PATCHES:-on}" = on ]; then
-          run marks4     python3 "$P/patch-marks4.py"
-          if [ "$SCATTER" = on ]; then run scatter python3 "$P/patch-scatter.py"; fi
-          # 注意：scatter 的 Q1 需要两遍汇编回填表地址，见 patch-scatter.sh（在 build 阶段执行）
-          run idmap39    python3 "$P/patch-idmap39.py"
-          run stepmark   python3 "$P/patch-stepmark.py"
-          run stepmarkproc python3 "$P/patch-stepmark-proc.py"
-          run stepmarkmmu python3 "$P/patch-stepmark-mmu.py"
-          # p239: M=1 真实路径（不再清 M），S24 之后由 payload 证明 MMU 已开
-          run pay        python3 "$P/patch-pay.py"
-          run markkl     python3 "$P/patch-markkl.py" init/main.c
-          if [ "$MMUTEST" = on ]; then run mmutest python3 "$P/patch-mmutest.py" arch/arm64/kernel/head.S; fi
-          run mapramoops python3 "$P/patch-mapramoops.py" arch/arm64/kernel/pi/map_range.c
-          run skmain     python3 "$P/patch-skmain.py" init/main.c
-          run sk         python3 "$P/patch-sk.py" init/main.c
-          run embfdt     python3 "$P/patch-embfdt.py" arch/arm64/kernel/setup.c
-          run ladder2    python3 "$P/patch-ladder2.py" arch/arm64/kernel/setup.c
-          run setuparch  python3 "$P/patch-setuparch.py" arch/arm64/kernel/setup.c
-          run kidmap     python3 "$P/patch-kidmap.py" arch/arm64/kernel/setup.c
-          if [ "$FAULTVEC" = on ]; then run faultvec python3 "$P/patch-faultvec.py" arch/arm64/kernel/setup.c; fi
-          run fixwalk    python3 "$P/patch-fixwalk.py" arch/arm64/mm/fixmap.c
-          run mmuwalk    python3 "$P/patch-mmuwalk.py" arch/arm64/mm/mmu.c
-          run dalilog    python3 "$P/patch-dalilog.py"
-          echo "--- 打点清单"
-          for f in arch/arm64/kernel/head.S arch/arm64/mm/proc.S arch/arm64/mm/mmu.c arch/arm64/mm/fixmap.c init/main.c arch/arm64/kernel/setup.c; do
-            echo "$f: $(grep -c DALI $f)"
-          done
-          # 打点自检：proc.S 少了 stepmark 就直接失败，别带着废镜像出包
-          test "$(grep -c 'DALI STEPMARK' arch/arm64/mm/proc.S)" -ge 8 || { echo "proc.S stepmark missing"; exit 1; }
-          echo "head.S stepmark: $(grep -c 'DALI STEPMARK' arch/arm64/kernel/head.S)"
-          test "$(grep -c 'DALI STEPMARK' arch/arm64/kernel/head.S)" -ge 8 || { echo "head.S stepmark missing"; exit 1; }
-          test "$(grep -c 'DALI PAYLOAD' arch/arm64/kernel/head.S)" -ge 1 || { echo "head.S payload missing"; exit 1; }
-          echo "head.S payload: $(grep -c 'DALI PAYLOAD' arch/arm64/kernel/head.S)"
-          test "$(grep -c 'DALI PAYLOAD' arch/arm64/kernel/head.S)" -ge 9 || { echo "head.S payload probes missing"; exit 1; }
-          grep -q 'DALI PAYLOAD ENM' arch/arm64/kernel/head.S || { echo "ENM probe missing"; exit 1; }
-          grep -q 'DALI PAYLOAD ABM' arch/arm64/kernel/head.S || { echo "ABM probe missing"; exit 1; }
-          grep -q 'DALI PAYLOAD MSW' arch/arm64/kernel/head.S || { echo "MSW probe missing"; exit 1; }
-          echo "init/main.c SK: $(grep -c 'DALI_SK' init/main.c)  SKMAIN: $(grep -c 'DALI_SKMAIN' init/main.c)"
-          grep -m2 'DALI_SK' init/main.c || echo "no DALI_SK lines"
-          test "$(grep -c 'DALI_SK' init/main.c)" -ge 4 || { echo "init/main.c SK marks missing"; exit 1; }
-          echo "setup.c EMBFDT: $(grep -c 'DALI_EMBFDT' arch/arm64/kernel/setup.c)"
-          test "$(grep -c 'DALI_EMBFDT' arch/arm64/kernel/setup.c)" -ge 6 || { echo "EMBFDT marks missing"; exit 1; }
-          test "$(grep -c 'DALI_PARPROBE' arch/arm64/kernel/setup.c)" -ge 4 || { echo "PARPROBE marks missing"; exit 1; }
-          test "$(grep -c 'DALI_LADDER2' arch/arm64/kernel/setup.c)" -ge 2 || { echo "LADDER2 missing"; exit 1; }
-          # delay.c 打点自检：p309 曾因锚点不匹配静默零调用点
-          test "$(grep -c 'dali_hook_delay' arch/arm64/lib/delay.c)" -ge 4 || { echo "delay.c hook missing ($(grep -c 'dali_hook_delay' arch/arm64/lib/delay.c) sites)"; exit 1; }
-          else
-            echo "本轮跳过 p 系列打点补丁（PATCHES=off，d 系列干净内核）"
+          if [ "${FBTEXT:-off}" = on ]; then
+            python3 "$P/patch-fbtext.py" || exit 1
           fi
 
           # LK 的 cmdline 带 initcall_blacklist=ufshcd_core_init，按名字匹配，
@@ -259,14 +127,6 @@ jobs:
           for k in DRM SOUND MEDIA_SUPPORT BT CFG80211 MAC80211 WLAN NFC IIO INFINIBAND MTK_COMBO MTK_ECCCI_DRIVER MTK_CCCI_DEVICES; do
             echo "# CONFIG_${k} is not set" >> /tmp/frag.config
           done
-          # p191: 变体开关
-          case "${{ inputs.tune }}" in
-            lse) echo "CONFIG_ARM64_USE_LSE_ATOMICS=y" >> /tmp/frag.config ;;
-            nobti) echo "# CONFIG_ARM64_BTI is not set" >> /tmp/frag.config ;;
-            lse_nobti) echo "CONFIG_ARM64_USE_LSE_ATOMICS=y" >> /tmp/frag.config
-                       echo "# CONFIG_ARM64_BTI is not set" >> /tmp/frag.config ;;
-            pseudo_nmi) echo "CONFIG_ARM64_PSEUDO_NMI=y" >> /tmp/frag.config ;;
-          esac
           # p190: 6.6.118 里 PAN/SW_TTBR0_PAN 都是 y，7.3 没开，先对齐
           echo "CONFIG_ARM64_PAN=y" >> /tmp/frag.config
           echo "CONFIG_ARM64_SW_TTBR0_PAN=y" >> /tmp/frag.config
@@ -293,9 +153,6 @@ jobs:
           echo "# CONFIG_RANDOMIZE_BASE is not set" >> /tmp/frag.config
           echo "CONFIG_DEBUG_INFO_BTF=y" >> /tmp/frag.config
           echo "CONFIG_DEBUG_INFO_BTF_MODULES=y" >> /tmp/frag.config
-          if [ "${{ inputs.nokaslr }}" = "on" ]; then
-            echo "# CONFIG_RANDOMIZE_BASE is not set" >> /tmp/frag.config
-          fi
           # --- d 系列：UEFI payload 链路 ---
           # UniXNU 的 linux 条目就是 LoadImage/StartImage，内核必须是带 PE 头的 EFI stub；
           # 屏幕输出靠 EFI stub 传下来的 framebuffer + simpledrm + fbcon。没有 UART，
@@ -355,11 +212,6 @@ jobs:
           export CCACHE_SLOPPINESS=time_macros,include_file_ctime,include_file_mtime
           # 只编这一块板子的 dtb（make dtbs 会把 mediatek 全部 dtb 编一遍）
           make -j$(nproc) dtbs LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" 2>&1 | tail -20
-          # scatter: Q1 要写表物理地址，必须两遍汇编回填（见 patch-scatter.sh）
-          if [ "$SCATTER" = on ]; then
-            bash "$GITHUB_WORKSPACE/ours/.github/scripts/patch-scatter.sh" \
-              'make LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" arch/arm64/kernel/head.o'
-          fi
           ls -l arch/arm64/boot/dts/mediatek/${{ inputs.dtb }}.dtb
           set -o pipefail
           if ! make -j$(nproc) Image LLVM=1 CC="ccache clang" HOSTCC="ccache gcc" > /tmp/b.log 2>&1; then

@@ -76,6 +76,7 @@ ROUTINE = (
     "\tadd\tx12, x12, x13\n"
     "\tmov\tx13, x9\n"
     + ROW_BLOCK * 7 +
+    "%(helper_probe)s"
     "\tret\n"
     "dali_fb_font_d:\n"
     + "".join("\t.byte " + ",".join("0x%02X" % b for b in FONT[i * 7:(i + 1) * 7]) + "\n" for i in range(10))
@@ -121,6 +122,10 @@ def bare_block(x, y, color, size=24):
     ) % (x, y, color & 0xFFFF, (color >> 16) & 0xFFFF,
          addr & 0xFFFF, (addr >> 16) & 0xFFFF, (addr >> 32) & 0xFFFF,
          size, STRIDE, size)
+
+
+# k72: helper 在 ret 前画白块 (600,2500)，证明 helper 走到最后
+ROUTINE = ROUTINE % {'helper_probe': bare_block(600, 2500, 0xFFFFFFFF)}
 
 
 def marker(step=None, digit=None, ys=(TOP, TOP2), color=-1, x=None,
@@ -222,21 +227,21 @@ head_anchors = [
     (r"^[ \t]*bl[ \t]+__cpu_setup[^\n]*\n(?=[ \t]*b[ \t]+__primary_switch\b)",
      dict(step='cpu_setup_ret', digit=2, ys=(1200, 2500), color=0xFFFF0000, x=650,
           label='minis_cpu_setup_ret',
-          pre=bare_block(400, 700, 0xFF00FFFF))),
+          pre=bare_block(400, 2500, 0xFF00FFFF))),
     (r"^[ \t]*adrp[ \t]+x2, __pi_init_idmap_pg_dir\n[ \t]*bl[ \t]+__enable_mmu\n",
      dict(step='enable_mmu_ret', digit=2, ys=(1900, 2500), color=0xFF00FF00, x=650)),
 ]
 patch_asm('arch/arm64/kernel/head.S', head_anchors)
 
 patch_asm('arch/arm64/mm/proc.S', [
-    (r"SYM_FUNC_START\(__cpu_setup\)\n", dict(step=5, color=0xFFFFFF00)),
+    (r"SYM_FUNC_START\(__cpu_setup\)\n", dict(step=5, color=0xFFFFFF00,
+        pre=bare_block(200, 2500, 0xFFFF0000))),        # k72: 裸写显示自检（红，y=2500）
     (r"^[ \t]*mov_q[ \t]+x0, INIT_SCTLR_EL1_MMU_ON\n",
      dict(step=6, digit=9, color=0xFFFF00FF,
-          tail=bare_block(100, 700, 0xFFFF0000)          # A: tail 第一条，无 bl
-             + draw_asm(3, 8, 600, 0xFF00FFFF)           # bl helper 画 cyan3
-             + bare_block(200, 700, 0xFF00FF00)          # B: cyan3 bl/ret 之后
+          tail=bare_block(200, 2500, 0xFF00FF00)         # k72 A: 第2次 bl 返回后第一条（可见行）
+             + bare_block(100, 700, 0xFF00FFFF)          # k72 A2: 同上，y=700 对照
              + "\tmov\tx30, x17\n"
-             + bare_block(300, 700, 0xFF0000FF)          # C: mov x30,x17 之后
+             + bare_block(460, 2500, 0xFF0000FF)         # k72 C: mov x30,x17 之后
              + "\tb\tminis_cpu_setup_ret\n")),
 ])
 
