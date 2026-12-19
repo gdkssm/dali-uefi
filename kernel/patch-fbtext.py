@@ -82,10 +82,11 @@ ROUTINE = (
 )
 
 
-def marker(step=None, digit=None, ys=(TOP, TOP2), color=-1):
+def marker(step=None, digit=None, ys=(TOP, TOP2), color=-1, x=None):
     if digit is None:
         digit = step + STEP_OFFSET
-    x = LEFT + (digit - 1) * STEPX
+    if x is None:
+        x = LEFT + (digit - 1) * STEPX
     code = "\t/* DALI FBTEXT step %s (digit %d) */\n" % (step, digit)
     # bl dali_fb_digit clobbers x30: save caller LR in x17 (scratch in early asm)
     # so __cpu_setup's `ret` still returns to primary_entry.
@@ -143,9 +144,9 @@ head_anchors = [
     (r"^[ \t]*bl[ \t]+init_kernel_el[^\n]*\n", 3),
     (r"SYM_FUNC_START_LOCAL\(__primary_switch\)\n", 4),
     (r"^[ \t]*bl[ \t]+__cpu_setup[^\n]*\n(?=[ \t]*b[ \t]+__primary_switch\b)",
-     dict(step='cpu_setup_ret', digit=7, ys=(1200,), color=0xFFFF0000)),
+     dict(step='cpu_setup_ret', digit=7, ys=(1200,), color=0xFFFF0000, x=650)),
     (r"^[ \t]*adrp[ \t]+x2, __pi_init_idmap_pg_dir\n[ \t]*bl[ \t]+__enable_mmu\n",
-     dict(step='enable_mmu_ret', digit=7, ys=(1900,), color=0xFF00FF00)),
+     dict(step='enable_mmu_ret', digit=7, ys=(1900,), color=0xFF00FF00, x=650)),
 ]
 patch_asm('arch/arm64/kernel/head.S', head_anchors)
 
