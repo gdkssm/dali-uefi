@@ -216,10 +216,10 @@ jobs:
             unzip -q -o /tmp/kdl.zip -d /tmp/kdl
             set +x
           fi
-          IMG=$(find /tmp/kdl /tmp/kdl_dtb -type f -name Image 2>/dev/null | sed -n 1p)
-          test -s "$IMG" || { echo "artifact 里没有 Image：" ; find /tmp/kdl /tmp/kdl_dtb -type f 2>/dev/null | head; exit 1; }
+          IMG=$({ find /tmp/kdl /tmp/kdl_dtb -type f -name Image 2>/dev/null || true; } | sed -n 1p)
+          test -s "$IMG" || { echo "artifact 里没有 Image：" ; { find /tmp/kdl /tmp/kdl_dtb -type f 2>/dev/null || true; } | sed -n 1,20p; exit 1; }
           cp "$IMG" /tmp/Image-d1
-          DTB=$(find /tmp/kdl /tmp/kdl_dtb -type f -name '*.dtb' 2>/dev/null | sed -n 1p)
+          DTB=$({ find /tmp/kdl /tmp/kdl_dtb -type f -name '*.dtb' 2>/dev/null || true; } | sed -n 1p)
           if [ -n "$DTB" ]; then cp "$DTB" /tmp/dali.dtb; ls -l /tmp/dali.dtb; \
             head -c 4 /tmp/dali.dtb | od -An -tx1; else echo "警告：artifact 里没有 .dtb（unixnu_d1.toml 需要 dali.dtb）"; fi
           ls -l /tmp/Image-d1
