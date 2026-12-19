@@ -97,6 +97,32 @@ def draw_asm(digit, x, y, color):
          addr & 0xFFFF, (addr >> 16) & 0xFFFF, (addr >> 32) & 0xFFFF, digit)
 
 
+def bare_block(x, y, color, size=24):
+    """纯内联色块（不调用任何函数）：只证「这几条指令真的执行到了」。
+    用 w16/x9/x10/x11/x13/x14，不碰 x17（调用者 LR）。"""
+    addr = FB + y * STRIDE + x * 4
+    return (
+        "\t/* DALI FBTEXT bare block (%d,%d) */\n"
+        "\tmovz\tw16, #%d\n"
+        "\tmovk\tw16, #%d, lsl #16\n"
+        "\tmovz\tx9, #%d\n"
+        "\tmovk\tx9, #%d, lsl #16\n"
+        "\tmovk\tx9, #%d, lsl #32\n"
+        "\tmov\tx11, #%d\n"
+        "\tmov\tx10, #%d\n"
+        "71:\tmov\tx13, x9\n"
+        "\tmov\tx14, #%d\n"
+        "72:\tstr\tw16, [x13], #4\n"
+        "\tsubs\tx14, x14, #1\n"
+        "\tb.ne\t72b\n"
+        "\tadd\tx9, x9, x10\n"
+        "\tsubs\tx11, x11, #1\n"
+        "\tb.ne\t71b\n"
+    ) % (x, y, color & 0xFFFF, (color >> 16) & 0xFFFF,
+         addr & 0xFFFF, (addr >> 16) & 0xFFFF, (addr >> 32) & 0xFFFF,
+         size, STRIDE, size)
+
+
 def marker(step=None, digit=None, ys=(TOP, TOP2), color=-1, x=None,
            label=None, tail=None, pre=None):
     if digit is None:
@@ -160,6 +186,7 @@ def exc_block():
     for i in range(16):
         g, t = i // 4, i % 4
         c += "\t/* exc slot %d (group %d type %d) */\nminis_exc_%d:\n" % (i, g, t, i)
+        c += bare_block(800, 1600, cols[t])  # 纯内联色块，不依赖 bl
         c += draw_asm(g + 1, LEFT, 1600, cols[t])
         c += draw_asm(g + 1, LEFT, 2500, cols[t])
         c += "99:\tb\t99b\n"
@@ -194,7 +221,8 @@ head_anchors = [
     (r"SYM_FUNC_START_LOCAL\(__primary_switch\)\n", dict(step=4, digit=2, x=850)),
     (r"^[ \t]*bl[ \t]+__cpu_setup[^\n]*\n(?=[ \t]*b[ \t]+__primary_switch\b)",
      dict(step='cpu_setup_ret', digit=2, ys=(1200, 2500), color=0xFFFF0000, x=650,
-          label='minis_cpu_setup_ret')),
+          label='minis_cpu_setup_ret',
+          pre=bare_block(400, 700, 0xFF00FFFF))),
     (r"^[ \t]*adrp[ \t]+x2, __pi_init_idmap_pg_dir\n[ \t]*bl[ \t]+__enable_mmu\n",
      dict(step='enable_mmu_ret', digit=2, ys=(1900, 2500), color=0xFF00FF00, x=650)),
 ]
@@ -203,7 +231,13 @@ patch_asm('arch/arm64/kernel/head.S', head_anchors)
 patch_asm('arch/arm64/mm/proc.S', [
     (r"SYM_FUNC_START\(__cpu_setup\)\n", dict(step=5, color=0xFFFFFF00)),
     (r"^[ \t]*mov_q[ \t]+x0, INIT_SCTLR_EL1_MMU_ON\n",
-     dict(step=6, digit=9, color=0xFFFF00FF, tail=draw_asm(3, 8, 600, 0xFF00FFFF) + "\tmov\tx30, x17\n\tb\tminis_cpu_setup_ret\n")),
+     dict(step=6, digit=9, color=0xFFFF00FF,
+          tail=bare_block(100, 700, 0xFFFF0000)          # A: tail 第一条，无 bl
+             + draw_asm(3, 8, 600, 0xFF00FFFF)           # bl helper 画 cyan3
+             + bare_block(200, 700, 0xFF00FF00)          # B: cyan3 bl/ret 之后
+             + "\tmov\tx30, x17\n"
+             + bare_block(300, 700, 0xFF0000FF)          # C: mov x30,x17 之后
+             + "\tb\tminis_cpu_setup_ret\n")),
 ])
 
 # 公共绘制例程 + 字模追加到 head.S 末尾（只加一次）

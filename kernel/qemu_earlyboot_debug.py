@@ -31,7 +31,8 @@ import time
 import zipfile
 
 HELPER_PROLOGUE = bytes.fromhex('8c100010ed0080d24d7d0d9b')  # adr x12,font; mov x13,#7; mul
-FB_STORE = bytes.fromhex('304500b8')                          # str w16,[x9],#4
+FB_STORES = (bytes.fromhex('304500b8'),   # str w16,[x9],#4   (helper)
+             bytes.fromhex('b04500b8'))   # str w16,[x13],#4  (bare block)
 NOP = bytes.fromhex('1f2003d5')
 
 
@@ -44,7 +45,7 @@ def patch_image(src, dst):
         end = min(len(d), off + 0x1000)
     n = 0
     for i in range(off, end - 3, 4):
-        if d[i:i + 4] == FB_STORE:
+        if d[i:i + 4] in FB_STORES:
             d[i:i + 4] = NOP
             n += 1
     open(dst, 'wb').write(d)
