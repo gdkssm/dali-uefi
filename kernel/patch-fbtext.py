@@ -52,7 +52,8 @@ ROW_BLOCK = """
 33:	add	x9, x9, #%(sc4)d
 34:	lsr	x11, x11, #1
 	cbnz	x11, 31b
-	add	x13, x13, #%(stride)d
+	mov	x11, #%(stride)d
+	add	x13, x13, x11
 	subs	x14, x14, #1
 	b.ne	30b
 """ % {'sc': SCALE, 'sc4': SCALE * 4, 'stride': STRIDE}
