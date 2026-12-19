@@ -82,12 +82,15 @@ ROUTINE = (
 )
 
 
-def marker(step=None, digit=None, ys=(TOP, TOP2), color=-1, x=None):
+def marker(step=None, digit=None, ys=(TOP, TOP2), color=-1, x=None,
+           label=None, tail=None):
     if digit is None:
         digit = step + STEP_OFFSET
     if x is None:
         x = LEFT + (digit - 1) * STEPX
     code = "\t/* DALI FBTEXT step %s (digit %d) */\n" % (step, digit)
+    if label:
+        code = "\t.globl\t%s\n%s:\n" % (label, label) + code
     # bl dali_fb_digit clobbers x30: save caller LR in x17 (scratch in early asm)
     # so __cpu_setup's `ret` still returns to primary_entry.
     code += "\tmov\tx17, x30\n"
@@ -112,7 +115,7 @@ def marker(step=None, digit=None, ys=(TOP, TOP2), color=-1, x=None):
             'a1': (addr >> 16) & 0xFFFF,
             'a2': (addr >> 32) & 0xFFFF,
         }
-    code += "\tmov\tx30, x17\n"
+    code += tail if tail is not None else "\tmov\tx30, x17\n"
     return code
 
 
@@ -144,7 +147,8 @@ head_anchors = [
     (r"^[ \t]*bl[ \t]+init_kernel_el[^\n]*\n", 3),
     (r"SYM_FUNC_START_LOCAL\(__primary_switch\)\n", 4),
     (r"^[ \t]*bl[ \t]+__cpu_setup[^\n]*\n(?=[ \t]*b[ \t]+__primary_switch\b)",
-     dict(step='cpu_setup_ret', digit=7, ys=(1200,), color=0xFFFF0000, x=650)),
+     dict(step='cpu_setup_ret', digit=7, ys=(1200,), color=0xFFFF0000, x=650,
+          label='minis_cpu_setup_ret')),
     (r"^[ \t]*adrp[ \t]+x2, __pi_init_idmap_pg_dir\n[ \t]*bl[ \t]+__enable_mmu\n",
      dict(step='enable_mmu_ret', digit=7, ys=(1900,), color=0xFF00FF00, x=650)),
 ]
@@ -152,7 +156,8 @@ patch_asm('arch/arm64/kernel/head.S', head_anchors)
 
 patch_asm('arch/arm64/mm/proc.S', [
     (r"SYM_FUNC_START\(__cpu_setup\)\n", 5),
-    (r"^[ \t]*mov_q[ \t]+x0, INIT_SCTLR_EL1_MMU_ON\n", 6),
+    (r"^[ \t]*mov_q[ \t]+x0, INIT_SCTLR_EL1_MMU_ON\n",
+     dict(step=6, digit=9, tail="\tmov\tx30, x17\n\tb\tminis_cpu_setup_ret\n")),
 ])
 
 # 公共绘制例程 + 字模追加到 head.S 末尾（只加一次）
