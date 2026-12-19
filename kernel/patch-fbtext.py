@@ -75,7 +75,6 @@ ROUTINE = (
     "\tmul\tx13, x10, x13\n"
     "\tadd\tx12, x12, x13\n"
     "\tmov\tx13, x9\n"
-    "\tmov\tx16, #-1\n"
     + ROW_BLOCK * 7 +
     "\tret\n"
     "dali_fb_font_d:\n"
@@ -83,14 +82,22 @@ ROUTINE = (
 )
 
 
-def marker(step):
-    digit = step + STEP_OFFSET
+def marker(step=None, digit=None, ys=(TOP, TOP2), color=-1):
+    if digit is None:
+        digit = step + STEP_OFFSET
     x = LEFT + (digit - 1) * STEPX
-    code = "\t/* DALI FBTEXT step %d (digit %d) */\n" % (step, digit)
+    code = "\t/* DALI FBTEXT step %s (digit %d) */\n" % (step, digit)
     # bl dali_fb_digit clobbers x30: save caller LR in x17 (scratch in early asm)
     # so __cpu_setup's `ret` still returns to primary_entry.
     code += "\tmov\tx17, x30\n"
-    for y in (TOP, TOP2):
+    # 颜色：ARGB8888，-1 = 0xFFFFFFFF 白；x16 由 helper 保留
+    if color == -1:
+        code += "\tmov\tx16, #-1\n"
+    else:
+        code += "\tmovz\tw16, #%d\n" % (color & 0xFFFF)
+        if (color >> 16) & 0xFFFF:
+            code += "\tmovk\tw16, #%d, lsl #16\n" % ((color >> 16) & 0xFFFF)
+    for y in ys:
         addr = FB + y * STRIDE + x * 4
         code += (
             "\tmovz\tx9, #%(a0)d\n"
@@ -113,22 +120,34 @@ def patch_asm(path, anchors):
     if 'DALI FBTEXT' in s:
         print('%s already patched' % path)
         return s
-    for pat, step in anchors:
+    for pat, spec in anchors:
         m = re.search(pat, s, re.M)
         if not m:
             sys.exit('anchor not found in %s: %s' % (path, pat))
-        s = s[: m.end()] + marker(step) + s[m.end():]
+        if isinstance(spec, dict):
+            s = s[: m.end()] + marker(**spec) + s[m.end():]
+        else:
+            s = s[: m.end()] + marker(step=spec) + s[m.end():]
     open(path, 'w').write(s)
-    print('%s patched: %s' % (path, '/'.join('F%d' % x for _, x in anchors)))
+    print('%s patched: %s' % (path, '/'.join(
+        ('F%d' % sp) if not isinstance(sp, dict) else 'D%s' % sp.get('digit')
+        for _, sp in anchors)))
     return s
 
 
-patch_asm('arch/arm64/kernel/head.S', [
+# 诊断色：红 = bl __cpu_setup 返回后（位于 b __primary_switch 之前），
+#         绿 = __enable_mmu 返回后（y=1900）。
+head_anchors = [
     (r"SYM_CODE_START\(primary_entry\)\n", 1),
     (r"^[ \t]*bl[ \t]+__pi_create_init_idmap\n", 2),
     (r"^[ \t]*bl[ \t]+init_kernel_el[^\n]*\n", 3),
     (r"SYM_FUNC_START_LOCAL\(__primary_switch\)\n", 4),
-])
+    (r"^[ \t]*bl[ \t]+__cpu_setup[^\n]*\n(?=[ \t]*b[ \t]+__primary_switch\b)",
+     dict(step='cpu_setup_ret', digit=7, ys=(1200,), color=0xFFFF0000)),
+    (r"^[ \t]*adrp[ \t]+x2, __pi_init_idmap_pg_dir\n[ \t]*bl[ \t]+__enable_mmu\n",
+     dict(step='enable_mmu_ret', digit=7, ys=(1900,), color=0xFF00FF00)),
+]
+patch_asm('arch/arm64/kernel/head.S', head_anchors)
 
 patch_asm('arch/arm64/mm/proc.S', [
     (r"SYM_FUNC_START\(__cpu_setup\)\n", 5),
