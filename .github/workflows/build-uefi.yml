@@ -205,7 +205,7 @@ jobs:
             ls -l /tmp/kdl/Image
             if [ -n "${{ inputs.kernel_run }}" ]; then
               gh run download "${{ inputs.kernel_run }}" -R "${{ github.repository }}" -p 'mainline-Image*' -D /tmp/kdl_dtb || true
-              find /tmp/kdl_dtb -type f | head -20
+              find /tmp/kdl_dtb -type f | sed -n 1,20p
             fi
           else
             test -n "${{ inputs.kernel_run }}" || { echo "kernel_run 未填，payload=linux 需要它"; exit 1; }
@@ -216,10 +216,10 @@ jobs:
             unzip -q -o /tmp/kdl.zip -d /tmp/kdl
             set +x
           fi
-          IMG=$(find /tmp/kdl /tmp/kdl_dtb -type f -name Image 2>/dev/null | head -1)
+          IMG=$(find /tmp/kdl /tmp/kdl_dtb -type f -name Image 2>/dev/null | sed -n 1p)
           test -s "$IMG" || { echo "artifact 里没有 Image：" ; find /tmp/kdl /tmp/kdl_dtb -type f 2>/dev/null | head; exit 1; }
           cp "$IMG" /tmp/Image-d1
-          DTB=$(find /tmp/kdl /tmp/kdl_dtb -type f -name '*.dtb' 2>/dev/null | head -1)
+          DTB=$(find /tmp/kdl /tmp/kdl_dtb -type f -name '*.dtb' 2>/dev/null | sed -n 1p)
           if [ -n "$DTB" ]; then cp "$DTB" /tmp/dali.dtb; ls -l /tmp/dali.dtb; \
             head -c 4 /tmp/dali.dtb | od -An -tx1; else echo "警告：artifact 里没有 .dtb（unixnu_d1.toml 需要 dali.dtb）"; fi
           ls -l /tmp/Image-d1
