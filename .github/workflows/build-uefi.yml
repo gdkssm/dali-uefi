@@ -129,10 +129,13 @@ jobs:
               FW_PATCHED=1
             fi
           done
-          # 缓存恢复的 uefi/Build 会让 build_uefi.py 直接 return（源码改了也不重编）→ 有固件补丁就丢掉旧构建目录
+          # 缓存恢复的 uefi/Build 会让 build_uefi.py 直接 return（源码改了也不重编）→ 有固件补丁就丢掉旧构建目录。
+          # 注意：后面 "restore build cache" 还会从 cache 恢复 uefi/Build，所以这里留标记 /tmp/fw_patched，
+          # 由 restore 之后的步骤再删一次（否则旧 patch 编译产物会被复用，例如已删的 FwStage/tick 打点）。
           if [ "${FW_PATCHED:-0}" = 1 ]; then
             echo '--- fw patch applied: dropping cached uefi/Build'
             rm -rf uefi/Build
+            touch /tmp/fw_patched
           fi
           grep -q 'ESR %08lx' uefi/Mu_Basecore/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c || { echo 'fw patch missing'; exit 1; }
 
@@ -189,6 +192,15 @@ jobs:
           restore-keys: |
             uefi-build-${{ inputs.uefi_commit }}-
             uefi-build-
+
+      - name: drop restored uefi/Build when fw patches applied
+        run: |
+          if [ -f /tmp/fw_patched ]; then
+            echo '--- fw patches applied: dropping restored cached uefi/Build'
+            rm -rf uefi/Build
+          else
+            echo '--- fw patches not applied: keeping restored uefi/Build'
+          fi
 
       # 3.5) payload 必须先出：dali.dsc 把 out/payload.img 当二进制 blob 引用，
       #      build-dali.sh 的真实流程 = UniXNU package -> DarwinBoot -> make_payload -> build_uefi
