@@ -96,10 +96,11 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           # 诊断阶段用过的补丁已停用：文件保留在 vendor/patches/，编译时不应用
-          SKIP='0007-* 0010-* 0011-* 0014-* 0015-* 0016-* 0017-* 0018-* 0019-* 0020-* 0021-* 0022-* 0023-*'
+          # 注意：必须放数组里并加引号，否则 nullglob 下 for p in $SKIP 的 glob 展开不匹配会变空、循环一次都不跑
+          SKIP_PATS=('0007-*' '0010-*' '0011-*' '0014-*' '0015-*' '0016-*' '0017-*' '0018-*' '0019-*' '0020-*' '0021-*' '0022-*' '0023-*')
           skip_patch() {
             local b="$1" p
-            for p in $SKIP; do case "$b" in $p) return 0 ;; esac; done
+            for p in "${SKIP_PATS[@]}"; do case "$b" in $p) return 0 ;; esac; done
             return 1
           }
           # 用 patch(1) 而不是 git apply：源码缓存恢复出来的树 index 与工作区
