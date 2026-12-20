@@ -462,8 +462,12 @@ void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 	minis_fbd_ms(p0, frq);
 	while (i < len) {
 		unsigned long chunk = len - i, end, j, n8;
-		if (chunk > 0x400000UL)
-			chunk = 0x400000UL;
+		if (i < 0x1800000UL) {
+			if (chunk > 0x400000UL)
+				chunk = 0x400000UL;
+		} else if (chunk > 0x20000UL) {
+			chunk = 0x20000UL;
+		}
 		end = i + chunk;
 		if ((((unsigned long)s | i) & 7) == 0) {
 			const volatile u64 *s8 = (const volatile u64 *)(s + i);
