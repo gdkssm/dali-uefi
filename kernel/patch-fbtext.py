@@ -354,14 +354,22 @@ void minis_fbd_mark(int digit)
 				minis_fbd_base + (y + 7 * 24) * minis_fbd_stride + (x + 5 * 24) * 4);
 	}
 }
-/* k77: stub staircase — 24x24 white blocks at y=2100, x=900+30*(n-1), n=1..12 */
+/* k77: stub staircase — 24x24 white blocks at y=2100, x=900+30*(n-1), n=1..12
+ * k82: n=13..16 on a second row y=2130, x=900+30*(n-13) */
 void minis_fbd_step(int n)
 {
-	unsigned long x = 900 + (unsigned long)(n - 1) * 30, y = 2100;
+	unsigned long x, y;
 	int i, j;
 
-	if (!minis_fbd_ready || n < 1 || n > 12)
+	if (!minis_fbd_ready || n < 1 || n > 16)
 		return;
+	if (n <= 12) {
+		x = 900 + (unsigned long)(n - 1) * 30;
+		y = 2100;
+	} else {
+		x = 900 + (unsigned long)(n - 13) * 30;
+		y = 2130;
+	}
 	for (i = 0; i < 24; i++) {
 		volatile u32 *p = (volatile u32 *)(minis_fbd_base + (y + i) * minis_fbd_stride + x * 4);
 		for (j = 0; j < 24; j++)
@@ -421,3 +429,14 @@ patch_stub(ksrc, r"^[ \t]*u64 min_kimg_align = efi_get_kimg_min_align\(\);\n", "
 patch_stub(ksrc, r"^[ \t]*int map_offset;\n", "\tminis_fbd_step(10);\n")
 patch_stub(ksrc, r"^[ \t]*status = efi_get_memory_map\(&map, false\);\n", "\tminis_fbd_step(11);\n")
 patch_stub(ksrc, r"status = efi_allocate_pages_aligned\(\*reserve_size, reserve_addr,\n\s+ULONG_MAX, min_kimg_align,\n\s+EFI_LOADER_CODE\);\n", "\tminis_fbd_step(12);\n")
+
+# k82: steps 13..16 — split memcpy / efi_icache_sync / efi_remap_image after step12
+_mk = open(ksrc).read()
+if 'minis_fbd_step(13)' not in _mk:
+    _mk = _mk.replace("\n\tmemcpy((void *)*reserve_addr",
+                      "\n\tminis_fbd_step(13);\n\tmemcpy((void *)*reserve_addr", 1)
+    open(ksrc, 'w').write(_mk)
+    print('stub patched: %s (step13)' % ksrc)
+patch_stub(ksrc, r"^\tmemcpy\(\(void \*\)\*reserve_addr, \(void \*\)\*image_addr, kernel_size\);\n", "\tminis_fbd_step(14);\n")
+patch_stub(ksrc, r"^\tefi_icache_sync\(\*image_addr, \*image_addr \+ kernel_codesize\);\n", "\tminis_fbd_step(15);\n")
+patch_stub(ksrc, r"^\tefi_remap_image\(\*image_addr, \*reserve_size, kernel_codesize\);\n", "\tminis_fbd_step(16);\n")
