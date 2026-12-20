@@ -432,7 +432,7 @@ void minis_fbd_hex(int row, unsigned long v)
 			minis_fbd_base + (y + 16) * minis_fbd_stride + (x + 16 * 12) * 4);
 }
 
-/* k84: two phases — read-only pass (row 3) then write-only pass (row 4) */
+/* k85: two phases — read-only (row 3) / write-only (row 4), 1MB chunk display (16x fewer draws) */
 void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 {
 	volatile u8 *d = (volatile u8 *)dst;
@@ -443,8 +443,8 @@ void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 	minis_fbd_hex(4, 0);
 	while (i < len) {
 		unsigned long chunk = len - i, end, j, n8;
-		if (chunk > 0x10000UL)
-			chunk = 0x10000UL;
+		if (chunk > 0x100000UL)
+			chunk = 0x100000UL;
 		end = i + chunk;
 		if ((((unsigned long)s | i) & 7) == 0) {
 			const volatile u64 *s8 = (const volatile u64 *)(s + i);
@@ -462,8 +462,8 @@ void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 	i = 0;
 	while (i < len) {
 		unsigned long chunk = len - i, end, j, n8;
-		if (chunk > 0x10000UL)
-			chunk = 0x10000UL;
+		if (chunk > 0x100000UL)
+			chunk = 0x100000UL;
 		end = i + chunk;
 		if ((((unsigned long)d | i) & 7) == 0) {
 			volatile u64 *d8 = (volatile u64 *)(d + i);
