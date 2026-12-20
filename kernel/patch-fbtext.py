@@ -356,6 +356,22 @@ void minis_fbd_mark(int digit)
 				minis_fbd_base + (y + 7 * 24) * minis_fbd_stride + (x + 5 * 24) * 4);
 	}
 }
+/* k77: stub staircase — 24x24 white blocks at y=2100, x=900+30*(n-1), n=1..12 */
+void minis_fbd_step(int n)
+{
+	unsigned long x = 900 + (unsigned long)(n - 1) * 30, y = 2100;
+	int i, j;
+
+	if (!minis_fbd_ready || n < 1 || n > 12)
+		return;
+	for (i = 0; i < 24; i++) {
+		volatile u32 *p = (volatile u32 *)(minis_fbd_base + (y + i) * minis_fbd_stride + x * 4);
+		for (j = 0; j < 24; j++)
+			p[j] = 0xffffffff;
+	}
+	minis_fbd_flush(minis_fbd_base + y * minis_fbd_stride + x * 4,
+			minis_fbd_base + (y + 24) * minis_fbd_stride + x * 4);
+}
 /* DALI FBTEXT stub helper end */
 '''
 
@@ -380,8 +396,18 @@ patch_stub(esrc, r"^[ \t]*WRITE_ONCE\(efi_system_table, systab\);\n",
 
 fsrc = 'drivers/firmware/efi/libstub/fdt.c'
 patch_stub(fsrc, r"#include \"efistub\.h\"\n",
-           "\nextern void minis_fbd_capture(void);\nextern void minis_fbd_mark(int digit);\n")
+           "\nextern void minis_fbd_capture(void);\nextern void minis_fbd_mark(int digit);\nextern void minis_fbd_step(int n);\n")
 patch_stub(fsrc, r"^[ \t]*efi_info\(\"Exiting boot services\.\.\.\\n\"\);\n",
            "\tminis_fbd_mark(2);\n")
 patch_stub(fsrc, r"^[ \t]*status = efi_exit_boot_services\(handle, &priv, exit_boot_func\);\n",
            "\tminis_fbd_mark(3);\n")
+
+# k77: stub staircase probes — 白块 (24x24) @ y=2100, x=900+30*(n-1)
+c2src = 'drivers/firmware/efi/libstub/efi-stub.c'
+patch_stub(c2src, r"#include \"efistub\.h\"\n", "\nextern void minis_fbd_step(int n);\n")
+patch_stub(esrc, r"^\tstatus = efi_handle_cmdline\(image, &cmdline_ptr\);\n", "\tminis_fbd_step(1);\n")
+patch_stub(esrc, r"^\tkernel_image_offset = image_addr - \(unsigned long\)image->image_base;\n", "\tminis_fbd_step(2);\n")
+patch_stub(c2src, r"^\tdpy = setup_primary_display\(\);\n", "\tminis_fbd_step(3);\n")
+patch_stub(c2src, r"^\tefi_load_initrd\(image, ULONG_MAX, efi_get_max_initrd_addr\(image_addr\),\n\t\t\tNULL\);\n", "\tminis_fbd_step(4);\n")
+patch_stub(c2src, r"^\tinstall_memreserve_table\(\);\n", "\tminis_fbd_step(5);\n")
+patch_stub(fsrc, r"^[ \t]*efi_info\(\"Exiting boot services\.\.\.\\n\"\);\n", "\tminis_fbd_step(6);\n")
