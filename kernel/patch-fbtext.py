@@ -487,90 +487,72 @@ __asm__(
 ".globl minis_exc_vectors\n"
 "minis_exc_vectors:\n"
 "b minis_exc_e0\n"
-.balign 128
+".balign 128\n"
 "b minis_exc_e1\n"
-.balign 128
+".balign 128\n"
 "b minis_exc_e2\n"
-.balign 128
+".balign 128\n"
 "b minis_exc_e3\n"
-.balign 128
+".balign 128\n"
 "b minis_exc_e4\n"
-.balign 128
+".balign 128\n"
 "b minis_exc_e5\n"
-.balign 128
+".balign 128\n"
 "b minis_exc_e6\n"
-.balign 128
+".balign 128\n"
 "b minis_exc_e7\n"
-.balign 128
+".balign 128\n"
 "b minis_exc_e8\n"
-.balign 128
+".balign 128\n"
 "b minis_exc_e9\n"
-.balign 128
+".balign 128\n"
 "b minis_exc_e10\n"
-.balign 128
+".balign 128\n"
 "b minis_exc_e11\n"
-.balign 128
+".balign 128\n"
 "b minis_exc_e12\n"
-.balign 128
+".balign 128\n"
 "b minis_exc_e13\n"
-.balign 128
+".balign 128\n"
 "b minis_exc_e14\n"
-.balign 128
+".balign 128\n"
 "b minis_exc_e15\n"
-"minis_exc_e0: mov x0, #0
- b minis_exc_common
-"
-"minis_exc_e1: mov x0, #1
- b minis_exc_common
-"
-"minis_exc_e2: mov x0, #2
- b minis_exc_common
-"
-"minis_exc_e3: mov x0, #3
- b minis_exc_common
-"
-"minis_exc_e4: mov x0, #4
- b minis_exc_common
-"
-"minis_exc_e5: mov x0, #5
- b minis_exc_common
-"
-"minis_exc_e6: mov x0, #6
- b minis_exc_common
-"
-"minis_exc_e7: mov x0, #7
- b minis_exc_common
-"
-"minis_exc_e8: mov x0, #8
- b minis_exc_common
-"
-"minis_exc_e9: mov x0, #9
- b minis_exc_common
-"
-"minis_exc_e10: mov x0, #10
- b minis_exc_common
-"
-"minis_exc_e11: mov x0, #11
- b minis_exc_common
-"
-"minis_exc_e12: mov x0, #12
- b minis_exc_common
-"
-"minis_exc_e13: mov x0, #13
- b minis_exc_common
-"
-"minis_exc_e14: mov x0, #14
- b minis_exc_common
-"
-"minis_exc_e15: mov x0, #15
- b minis_exc_common
-"
-"minis_exc_common:
-"
-"bl minis_exc_report
-"
-"99: b 99b
-");
+"minis_exc_e0: mov x0, #0\n"
+"b minis_exc_common\n"
+"minis_exc_e1: mov x0, #1\n"
+"b minis_exc_common\n"
+"minis_exc_e2: mov x0, #2\n"
+"b minis_exc_common\n"
+"minis_exc_e3: mov x0, #3\n"
+"b minis_exc_common\n"
+"minis_exc_e4: mov x0, #4\n"
+"b minis_exc_common\n"
+"minis_exc_e5: mov x0, #5\n"
+"b minis_exc_common\n"
+"minis_exc_e6: mov x0, #6\n"
+"b minis_exc_common\n"
+"minis_exc_e7: mov x0, #7\n"
+"b minis_exc_common\n"
+"minis_exc_e8: mov x0, #8\n"
+"b minis_exc_common\n"
+"minis_exc_e9: mov x0, #9\n"
+"b minis_exc_common\n"
+"minis_exc_e10: mov x0, #10\n"
+"b minis_exc_common\n"
+"minis_exc_e11: mov x0, #11\n"
+"b minis_exc_common\n"
+"minis_exc_e12: mov x0, #12\n"
+"b minis_exc_common\n"
+"minis_exc_e13: mov x0, #13\n"
+"b minis_exc_common\n"
+"minis_exc_e14: mov x0, #14\n"
+"b minis_exc_common\n"
+"minis_exc_e15: mov x0, #15\n"
+"b minis_exc_common\n"
+"minis_exc_common:\n"
+"bl minis_exc_report\n"
+"99: b 99b\n"
+);
 void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 {
 	volatile u8 *d = (volatile u8 *)dst;
