@@ -378,6 +378,86 @@ void minis_fbd_step(int n)
 	minis_fbd_flush(minis_fbd_base + y * minis_fbd_stride + x * 4,
 			minis_fbd_base + (y + 24) * minis_fbd_stride + x * 4);
 }
+/* k83: 16-hex-digit readout rows at y=2170+25*row, x=650 */
+static const unsigned char minis_fbd_hexfont[16][7] = {
+	{0x0E,0x11,0x13,0x15,0x19,0x11,0x0E},
+	{0x04,0x0C,0x04,0x04,0x04,0x04,0x0E},
+	{0x0E,0x11,0x01,0x02,0x04,0x08,0x1F},
+	{0x1F,0x02,0x04,0x02,0x01,0x11,0x0E},
+	{0x02,0x06,0x0A,0x12,0x1F,0x02,0x02},
+	{0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E},
+	{0x06,0x08,0x10,0x1E,0x11,0x11,0x0E},
+	{0x1F,0x01,0x02,0x04,0x08,0x08,0x08},
+	{0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E},
+	{0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C},
+	{0x0E,0x11,0x11,0x1F,0x11,0x11,0x11},
+	{0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E},
+	{0x0E,0x11,0x10,0x10,0x10,0x11,0x0E},
+	{0x1E,0x11,0x11,0x11,0x11,0x11,0x1E},
+	{0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F},
+	{0x1F,0x10,0x10,0x1E,0x10,0x10,0x10},
+};
+
+void minis_fbd_hex(int row, unsigned long v)
+{
+	unsigned long x = 650, y = 2170 + (unsigned long)row * 25;
+	int i, r, c, sy, sx;
+
+	if (!minis_fbd_ready || row < 0 || row > 3)
+		return;
+	for (sy = 0; sy < 16; sy++) {
+		volatile u32 *p = (volatile u32 *)(minis_fbd_base + (y + sy) * minis_fbd_stride + x * 4);
+		for (sx = 0; sx < 16 * 12; sx++)
+			p[sx] = 0;
+	}
+	for (i = 0; i < 16; i++) {
+		unsigned int d = (unsigned int)((v >> (60 - 4 * i)) & 0xF);
+		unsigned long gx = x + (unsigned long)i * 12;
+		for (r = 0; r < 7; r++) {
+			unsigned char bits = minis_fbd_hexfont[d][r];
+			for (c = 0; c < 5; c++) {
+				volatile u32 *p;
+				if (!(bits & (0x10 >> c)))
+					continue;
+				p = (volatile u32 *)(minis_fbd_base + (y + r * 2) * minis_fbd_stride + (gx + c * 2) * 4);
+				for (sy = 0; sy < 2; sy++) {
+					p[0] = 0xffffffff;
+					p[1] = 0xffffffff;
+					p += minis_fbd_stride / 4;
+				}
+			}
+		}
+	}
+	minis_fbd_flush(minis_fbd_base + y * minis_fbd_stride + x * 4,
+			minis_fbd_base + (y + 16) * minis_fbd_stride + (x + 16 * 12) * 4);
+}
+
+/* k83: chunked copy with progress readout (row 3) */
+void minis_fbd_copy(void *dst, const void *src, unsigned long len)
+{
+	volatile u8 *d = (volatile u8 *)dst;
+	const volatile u8 *s = (const volatile u8 *)src;
+	unsigned long i = 0;
+
+	minis_fbd_hex(3, len);
+	while (i < len) {
+		unsigned long chunk = len - i, end;
+		if (chunk > 0x100000UL)
+			chunk = 0x100000UL;
+		end = i + chunk;
+		if (((((unsigned long)d | (unsigned long)s | i) & 7) == 0)) {
+			volatile u64 *d8 = (volatile u64 *)(d + i);
+			const volatile u64 *s8 = (const volatile u64 *)(s + i);
+			unsigned long j, n8 = chunk / 8;
+			for (j = 0; j < n8; j++)
+				d8[j] = s8[j];
+			i += n8 * 8;
+		}
+		for (; i < end; i++)
+			d[i] = s[i];
+		minis_fbd_hex(3, i);
+	}
+}
 /* DALI FBTEXT stub helper end */
 '''
 
@@ -422,7 +502,7 @@ patch_stub(fsrc, r"^[ \t]*efi_info\(\"Exiting boot services\.\.\.\\n\"\);\n", "\
 asrc = 'drivers/firmware/efi/libstub/arm64-stub.c'
 ksrc = 'drivers/firmware/efi/libstub/kaslr.c'
 patch_stub(asrc, r"#include \"efistub\.h\"\n", "\nextern void minis_fbd_step(int n);\n")
-patch_stub(ksrc, r"#include \"efistub\.h\"\n", "\nextern void minis_fbd_step(int n);\n")
+patch_stub(ksrc, r"#include \"efistub\.h\"\n", "\nextern void minis_fbd_step(int n);\nextern void minis_fbd_hex(int row, unsigned long v);\nextern void minis_fbd_copy(void *dst, const void *src, unsigned long len);\n")
 patch_stub(asrc, r"^[ \t]*unsigned long kernel_size, kernel_codesize, kernel_memsize;\n", "\tminis_fbd_step(7);\n")
 patch_stub(asrc, r"^[ \t]*\*image_addr = \(unsigned long\)_text;\n", "\tminis_fbd_step(8);\n")
 patch_stub(ksrc, r"^[ \t]*u64 min_kimg_align = efi_get_kimg_min_align\(\);\n", "\tminis_fbd_step(9);\n")
@@ -437,6 +517,17 @@ if 'minis_fbd_step(13)' not in _mk:
                       "\n\tminis_fbd_step(13);\n\tmemcpy((void *)*reserve_addr", 1)
     open(ksrc, 'w').write(_mk)
     print('stub patched: %s (step13)' % ksrc)
-patch_stub(ksrc, r"^\tmemcpy\(\(void \*\)\*reserve_addr, \(void \*\)\*image_addr, kernel_size\);\n", "\tminis_fbd_step(14);\n")
+# k83: replace memcpy with instrumented copy; dump reserve_addr/image_addr/kernel_size
+_mk = open(ksrc).read()
+_old = "\tmemcpy((void *)*reserve_addr, (void *)*image_addr, kernel_size);\n"
+if _old in _mk:
+    _mk = _mk.replace(_old,
+        "\tminis_fbd_hex(0, (unsigned long)*reserve_addr);\n"
+        "\tminis_fbd_hex(1, (unsigned long)*image_addr);\n"
+        "\tminis_fbd_hex(2, (unsigned long)kernel_size);\n"
+        "\tminis_fbd_copy((void *)*reserve_addr, (void *)*image_addr, kernel_size);\n"
+        "\tminis_fbd_step(14);\n", 1)
+    open(ksrc, 'w').write(_mk)
+    print('stub patched: %s (k83 hex+copy)' % ksrc)
 patch_stub(ksrc, r"^\tefi_icache_sync\(\*image_addr, \*image_addr \+ kernel_codesize\);\n", "\tminis_fbd_step(15);\n")
 patch_stub(ksrc, r"^\tefi_remap_image\(\*image_addr, \*reserve_size, kernel_codesize\);\n", "\tminis_fbd_step(16);\n")
