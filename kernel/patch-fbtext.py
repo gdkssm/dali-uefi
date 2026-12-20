@@ -114,14 +114,12 @@ def bare_block(x, y, color, size=24):
         "71:\tmov\tx13, x9\n"
         "\tmov\tx14, #%d\n"
         "72:\tstr\tw16, [x13]\n"
-        "\tdc\tcvac, x13\n"
         "\tadd\tx13, x13, #4\n"
         "\tsubs\tx14, x14, #1\n"
         "\tb.ne\t72b\n"
         "\tadd\tx9, x9, x10\n"
         "\tsubs\tx11, x11, #1\n"
         "\tb.ne\t71b\n"
-        "\tdsb\tish\n"
     ) % (x, y, color & 0xFFFF, (color >> 16) & 0xFFFF,
          addr & 0xFFFF, (addr >> 16) & 0xFFFF, (addr >> 32) & 0xFFFF,
          size, STRIDE, size)
