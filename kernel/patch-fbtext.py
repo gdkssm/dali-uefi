@@ -456,6 +456,10 @@ void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 	const volatile u8 *s = (const volatile u8 *)src;
 	unsigned long i = 0, acc = 0, frq = minis_fbd_cntfrq();
 	unsigned long p0 = minis_fbd_cntpct();
+	unsigned long daif;
+
+	__asm__ volatile("mrs %0, daif" : "=r"(daif));
+	__asm__ volatile("msr daifset, #0xf" ::: "memory");
 
 	minis_fbd_hex(3, 0);
 	minis_fbd_hex(4, 0);
@@ -499,6 +503,7 @@ void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 		minis_fbd_hex(4, i);
 		minis_fbd_ms(p0, frq);
 	}
+	__asm__ volatile("msr daif, %0" :: "r"(daif) : "memory");
 	if (acc == 0x123456789abcdefULL)
 		minis_fbd_hex(0, acc);
 }
