@@ -403,7 +403,7 @@ void minis_fbd_hex(int row, unsigned long v)
 	unsigned long x = 650, y = 2170 + (unsigned long)row * 25;
 	int i, r, c, sy, sx;
 
-	if (!minis_fbd_ready || row < 0 || row > 3)
+	if (!minis_fbd_ready || row < 0 || row > 4)
 		return;
 	for (sy = 0; sy < 16; sy++) {
 		volatile u32 *p = (volatile u32 *)(minis_fbd_base + (y + sy) * minis_fbd_stride + x * 4);
@@ -432,30 +432,49 @@ void minis_fbd_hex(int row, unsigned long v)
 			minis_fbd_base + (y + 16) * minis_fbd_stride + (x + 16 * 12) * 4);
 }
 
-/* k83: chunked copy with progress readout (row 3) */
+/* k84: two phases — read-only pass (row 3) then write-only pass (row 4) */
 void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 {
 	volatile u8 *d = (volatile u8 *)dst;
 	const volatile u8 *s = (const volatile u8 *)src;
-	unsigned long i = 0;
+	unsigned long i = 0, acc = 0;
 
-	minis_fbd_hex(3, len);
+	minis_fbd_hex(3, 0);
+	minis_fbd_hex(4, 0);
 	while (i < len) {
-		unsigned long chunk = len - i, end;
-		if (chunk > 0x100000UL)
-			chunk = 0x100000UL;
+		unsigned long chunk = len - i, end, j, n8;
+		if (chunk > 0x10000UL)
+			chunk = 0x10000UL;
 		end = i + chunk;
-		if (((((unsigned long)d | (unsigned long)s | i) & 7) == 0)) {
-			volatile u64 *d8 = (volatile u64 *)(d + i);
+		if ((((unsigned long)s | i) & 7) == 0) {
 			const volatile u64 *s8 = (const volatile u64 *)(s + i);
-			unsigned long j, n8 = chunk / 8;
+			n8 = chunk / 8;
 			for (j = 0; j < n8; j++)
-				d8[j] = s8[j];
+				acc += s8[j];
 			i += n8 * 8;
 		}
 		for (; i < end; i++)
-			d[i] = s[i];
+			acc += s[i];
 		minis_fbd_hex(3, i);
+	}
+	if (acc == 0x123456789abcdefULL)
+		minis_fbd_hex(0, acc);
+	i = 0;
+	while (i < len) {
+		unsigned long chunk = len - i, end, j, n8;
+		if (chunk > 0x10000UL)
+			chunk = 0x10000UL;
+		end = i + chunk;
+		if ((((unsigned long)d | i) & 7) == 0) {
+			volatile u64 *d8 = (volatile u64 *)(d + i);
+			n8 = chunk / 8;
+			for (j = 0; j < n8; j++)
+				d8[j] = 0;
+			i += n8 * 8;
+		}
+		for (; i < end; i++)
+			d[i] = 0;
+		minis_fbd_hex(4, i);
 	}
 }
 /* DALI FBTEXT stub helper end */
