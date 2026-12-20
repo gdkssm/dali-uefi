@@ -450,17 +450,136 @@ static void minis_fbd_ms(unsigned long p0, unsigned long frq)
 	unsigned long d = minis_fbd_cntpct() - p0;
 	minis_fbd_hex(5, frq ? (d * 1000UL) / frq : d);
 }
+/* k89: own EL1 vector for the copy loop — report Exceptions class + ESR/FAR/ELR */
+static unsigned long minis_old_vbar;
+static void minis_exc_set_vbar(unsigned long v)
+{
+	__asm__ volatile("msr vbar_el1, %0" :: "r"(v));
+	__asm__ volatile("isb");
+}
+void minis_exc_report(unsigned long idx)
+{
+	unsigned long esr, far, elr;
+	unsigned long x, y;
+	unsigned long col = (idx & 3) == 0 ? 0xFFFF0000UL :
+			    (idx & 3) == 1 ? 0xFF00FF00UL :
+			    (idx & 3) == 2 ? 0xFF0000FFUL : 0xFFFFFF00UL;
+	__asm__ volatile("mrs %0, esr_el1" : "=r"(esr));
+	__asm__ volatile("mrs %0, far_el1" : "=r"(far));
+	__asm__ volatile("mrs %0, elr_el1" : "=r"(elr));
+	if (minis_fbd_ready) {
+		for (y = 1550; y < 1600; y++) {
+			volatile u32 *q = (volatile u32 *)(minis_fbd_base + y * minis_fbd_stride + 600 * 4);
+			for (x = 0; x < 400; x++)
+				q[x] = (u32)col;
+		}
+		minis_fbd_hex(0, idx);
+		minis_fbd_hex(3, esr);
+		minis_fbd_hex(4, far);
+		minis_fbd_hex(5, elr);
+	}
+	for (;;)
+		__asm__ volatile("wfi");
+}
+__asm__(
+".text\n"
+".balign 2048\n"
+".globl minis_exc_vectors\n"
+"minis_exc_vectors:\n"
+"b minis_exc_e0\n"
+.balign 128
+"b minis_exc_e1\n"
+.balign 128
+"b minis_exc_e2\n"
+.balign 128
+"b minis_exc_e3\n"
+.balign 128
+"b minis_exc_e4\n"
+.balign 128
+"b minis_exc_e5\n"
+.balign 128
+"b minis_exc_e6\n"
+.balign 128
+"b minis_exc_e7\n"
+.balign 128
+"b minis_exc_e8\n"
+.balign 128
+"b minis_exc_e9\n"
+.balign 128
+"b minis_exc_e10\n"
+.balign 128
+"b minis_exc_e11\n"
+.balign 128
+"b minis_exc_e12\n"
+.balign 128
+"b minis_exc_e13\n"
+.balign 128
+"b minis_exc_e14\n"
+.balign 128
+"b minis_exc_e15\n"
+"minis_exc_e0: mov x0, #0
+ b minis_exc_common
+"
+"minis_exc_e1: mov x0, #1
+ b minis_exc_common
+"
+"minis_exc_e2: mov x0, #2
+ b minis_exc_common
+"
+"minis_exc_e3: mov x0, #3
+ b minis_exc_common
+"
+"minis_exc_e4: mov x0, #4
+ b minis_exc_common
+"
+"minis_exc_e5: mov x0, #5
+ b minis_exc_common
+"
+"minis_exc_e6: mov x0, #6
+ b minis_exc_common
+"
+"minis_exc_e7: mov x0, #7
+ b minis_exc_common
+"
+"minis_exc_e8: mov x0, #8
+ b minis_exc_common
+"
+"minis_exc_e9: mov x0, #9
+ b minis_exc_common
+"
+"minis_exc_e10: mov x0, #10
+ b minis_exc_common
+"
+"minis_exc_e11: mov x0, #11
+ b minis_exc_common
+"
+"minis_exc_e12: mov x0, #12
+ b minis_exc_common
+"
+"minis_exc_e13: mov x0, #13
+ b minis_exc_common
+"
+"minis_exc_e14: mov x0, #14
+ b minis_exc_common
+"
+"minis_exc_e15: mov x0, #15
+ b minis_exc_common
+"
+"minis_exc_common:
+"
+"bl minis_exc_report
+"
+"99: b 99b
+");
 void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 {
 	volatile u8 *d = (volatile u8 *)dst;
 	const volatile u8 *s = (const volatile u8 *)src;
 	unsigned long i = 0, acc = 0, frq = minis_fbd_cntfrq();
 	unsigned long p0 = minis_fbd_cntpct();
-	unsigned long daif;
 
-	__asm__ volatile("mrs %0, daif" : "=r"(daif));
-	__asm__ volatile("msr daifset, #0xf" ::: "memory");
-
+	__asm__ volatile("mrs %0, vbar_el1" : "=r"(minis_old_vbar));
+	minis_exc_set_vbar((unsigned long)minis_exc_vectors);
 	minis_fbd_hex(3, 0);
 	minis_fbd_hex(4, 0);
 	minis_fbd_ms(p0, frq);
@@ -503,7 +622,7 @@ void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 		minis_fbd_hex(4, i);
 		minis_fbd_ms(p0, frq);
 	}
-	__asm__ volatile("msr daif, %0" :: "r"(daif) : "memory");
+	minis_exc_set_vbar(minis_old_vbar);
 	if (acc == 0x123456789abcdefULL)
 		minis_fbd_hex(0, acc);
 }
