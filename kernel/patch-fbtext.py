@@ -463,7 +463,7 @@ static void minis_exc_set_vbar(unsigned long v)
 }
 void minis_exc_dispatch(unsigned long idx, unsigned long *frame)
 {
-	unsigned long esr, far, elr, spsr = frame[31], cntv_ctl;
+	unsigned long esr, far, elr, spsr = frame[31], daif;
 	unsigned long x, y;
 	unsigned long col = (idx & 3) == 0 ? 0xFFFF0000UL :
 			    (idx & 3) == 1 ? 0xFF00FF00UL :
@@ -471,7 +471,7 @@ void minis_exc_dispatch(unsigned long idx, unsigned long *frame)
 	__asm__ volatile("mrs %0, esr_el1" : "=r"(esr));
 	__asm__ volatile("mrs %0, far_el1" : "=r"(far));
 	__asm__ volatile("mrs %0, elr_el1" : "=r"(elr));
-	__asm__ volatile("mrs %0, cntv_ctl_el0" : "=r"(cntv_ctl));
+	__asm__ volatile("mrs %0, daif" : "=r"(daif));
 	if (minis_fbd_ready) {
 		for (y = 1550; y < 1600; y++) {
 			volatile u32 *q = (volatile u32 *)(minis_fbd_base + y * minis_fbd_stride + 600 * 4);
@@ -483,7 +483,7 @@ void minis_exc_dispatch(unsigned long idx, unsigned long *frame)
 		minis_fbd_hex(7, far);
 		minis_fbd_hex(8, elr);
 		minis_fbd_hex(9, spsr);
-		minis_fbd_hex(10, cntv_ctl);
+		minis_fbd_hex(10, daif);
 	}
 	if ((idx & 3) == 1) {          /* IRQ: mask I and resume */
 		frame[31] = spsr | 0x80UL;
