@@ -400,10 +400,12 @@ static const unsigned char minis_fbd_hexfont[16][7] = {
 
 void minis_fbd_hex(int row, unsigned long v)
 {
-	unsigned long x = 650, y = 2170 + (unsigned long)row * 25;
+	unsigned long x = 650;
+	unsigned long y = (row < 6) ? 2170 + (unsigned long)row * 25
+			       : 1660 + (unsigned long)(row - 6) * 25;
 	int i, r, c, sy, sx;
 
-	if (!minis_fbd_ready || row < 0 || row > 5)
+	if (!minis_fbd_ready || row < 0 || row > 11)
 		return;
 	for (sy = 0; sy < 16; sy++) {
 		volatile u32 *p = (volatile u32 *)(minis_fbd_base + (y + sy) * minis_fbd_stride + x * 4);
@@ -450,7 +452,8 @@ static void minis_fbd_ms(unsigned long p0, unsigned long frq)
 	unsigned long d = minis_fbd_cntpct() - p0;
 	minis_fbd_hex(5, frq ? (d * 1000UL) / frq : d);
 }
-/* k89: own EL1 vector for the copy loop — report Exceptions class + ESR/FAR/ELR */
+/* k90: EL1 vector catches IRQ during copy, logs ESR/FAR/ELR/SPSR/CNTV,
+ * masks IRQ in SPSR and eret to resume the copy (k89 showed idx=5 IRQ). */
 extern char minis_exc_vectors[];
 static unsigned long minis_old_vbar;
 static void minis_exc_set_vbar(unsigned long v)
@@ -458,9 +461,9 @@ static void minis_exc_set_vbar(unsigned long v)
 	__asm__ volatile("msr vbar_el1, %0" :: "r"(v));
 	__asm__ volatile("isb");
 }
-void minis_exc_report(unsigned long idx)
+void minis_exc_dispatch(unsigned long idx, unsigned long *frame)
 {
-	unsigned long esr, far, elr;
+	unsigned long esr, far, elr, spsr = frame[31], cntv_ctl;
 	unsigned long x, y;
 	unsigned long col = (idx & 3) == 0 ? 0xFFFF0000UL :
 			    (idx & 3) == 1 ? 0xFF00FF00UL :
@@ -468,6 +471,7 @@ void minis_exc_report(unsigned long idx)
 	__asm__ volatile("mrs %0, esr_el1" : "=r"(esr));
 	__asm__ volatile("mrs %0, far_el1" : "=r"(far));
 	__asm__ volatile("mrs %0, elr_el1" : "=r"(elr));
+	__asm__ volatile("mrs %0, cntv_ctl_el0" : "=r"(cntv_ctl));
 	if (minis_fbd_ready) {
 		for (y = 1550; y < 1600; y++) {
 			volatile u32 *q = (volatile u32 *)(minis_fbd_base + y * minis_fbd_stride + 600 * 4);
@@ -475,9 +479,23 @@ void minis_exc_report(unsigned long idx)
 				q[x] = (u32)col;
 		}
 		minis_fbd_hex(0, idx);
-		minis_fbd_hex(3, esr);
-		minis_fbd_hex(4, far);
-		minis_fbd_hex(5, elr);
+		minis_fbd_hex(6, esr);
+		minis_fbd_hex(7, far);
+		minis_fbd_hex(8, elr);
+		minis_fbd_hex(9, spsr);
+		minis_fbd_hex(10, cntv_ctl);
+	}
+	if ((idx & 3) == 1) {          /* IRQ: mask I and resume */
+		frame[31] = spsr | 0x80UL;
+		return;
+	}
+	if ((idx & 3) == 2) {          /* FIQ: mask F and resume */
+		frame[31] = spsr | 0x40UL;
+		return;
+	}
+	if ((idx & 3) == 3) {          /* SError: mask A and resume */
+		frame[31] = spsr | 0x100UL;
+		return;
 	}
 	for (;;)
 		__asm__ volatile("wfi");
@@ -518,42 +536,128 @@ __asm__(
 "b minis_exc_e14\n"
 ".balign 128\n"
 "b minis_exc_e15\n"
-"minis_exc_e0: mov x0, #0\n"
+"minis_exc_e0:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #0\n"
 "b minis_exc_common\n"
-"minis_exc_e1: mov x0, #1\n"
+"minis_exc_e1:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #1\n"
 "b minis_exc_common\n"
-"minis_exc_e2: mov x0, #2\n"
+"minis_exc_e2:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #2\n"
 "b minis_exc_common\n"
-"minis_exc_e3: mov x0, #3\n"
+"minis_exc_e3:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #3\n"
 "b minis_exc_common\n"
-"minis_exc_e4: mov x0, #4\n"
+"minis_exc_e4:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #4\n"
 "b minis_exc_common\n"
-"minis_exc_e5: mov x0, #5\n"
+"minis_exc_e5:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #5\n"
 "b minis_exc_common\n"
-"minis_exc_e6: mov x0, #6\n"
+"minis_exc_e6:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #6\n"
 "b minis_exc_common\n"
-"minis_exc_e7: mov x0, #7\n"
+"minis_exc_e7:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #7\n"
 "b minis_exc_common\n"
-"minis_exc_e8: mov x0, #8\n"
+"minis_exc_e8:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #8\n"
 "b minis_exc_common\n"
-"minis_exc_e9: mov x0, #9\n"
+"minis_exc_e9:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #9\n"
 "b minis_exc_common\n"
-"minis_exc_e10: mov x0, #10\n"
+"minis_exc_e10:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #10\n"
 "b minis_exc_common\n"
-"minis_exc_e11: mov x0, #11\n"
+"minis_exc_e11:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #11\n"
 "b minis_exc_common\n"
-"minis_exc_e12: mov x0, #12\n"
+"minis_exc_e12:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #12\n"
 "b minis_exc_common\n"
-"minis_exc_e13: mov x0, #13\n"
+"minis_exc_e13:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #13\n"
 "b minis_exc_common\n"
-"minis_exc_e14: mov x0, #14\n"
+"minis_exc_e14:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #14\n"
 "b minis_exc_common\n"
-"minis_exc_e15: mov x0, #15\n"
+"minis_exc_e15:\n"
+"sub sp, sp, #256\n"
+"stp x0, x1, [sp, #0]\n"
+"mov x0, #15\n"
 "b minis_exc_common\n"
 "minis_exc_common:\n"
-"bl minis_exc_report\n"
-"99: b 99b\n"
+"stp x2, x3, [sp, #16]\n"
+"stp x4, x5, [sp, #32]\n"
+"stp x6, x7, [sp, #48]\n"
+"stp x8, x9, [sp, #64]\n"
+"stp x10, x11, [sp, #80]\n"
+"stp x12, x13, [sp, #96]\n"
+"stp x14, x15, [sp, #112]\n"
+"stp x16, x17, [sp, #128]\n"
+"stp x18, x19, [sp, #144]\n"
+"stp x20, x21, [sp, #160]\n"
+"stp x22, x23, [sp, #176]\n"
+"stp x24, x25, [sp, #192]\n"
+"stp x26, x27, [sp, #208]\n"
+"stp x28, x29, [sp, #224]\n"
+"str x30, [sp, #240]\n"
+"mrs x2, spsr_el1\n"
+"str x2, [sp, #248]\n"
+"mov x1, sp\n"
+"bl minis_exc_dispatch\n"
+"ldr x2, [sp, #248]\n"
+"msr spsr_el1, x2\n"
+"ldp x2, x3, [sp, #16]\n"
+"ldp x4, x5, [sp, #32]\n"
+"ldp x6, x7, [sp, #48]\n"
+"ldp x8, x9, [sp, #64]\n"
+"ldp x10, x11, [sp, #80]\n"
+"ldp x12, x13, [sp, #96]\n"
+"ldp x14, x15, [sp, #112]\n"
+"ldp x16, x17, [sp, #128]\n"
+"ldp x18, x19, [sp, #144]\n"
+"ldp x20, x21, [sp, #160]\n"
+"ldp x22, x23, [sp, #176]\n"
+"ldp x24, x25, [sp, #192]\n"
+"ldp x26, x27, [sp, #208]\n"
+"ldp x28, x29, [sp, #224]\n"
+"ldr x30, [sp, #240]\n"
+"ldp x0, x1, [sp, #0]\n"
+"add sp, sp, #256\n"
+"eret\n"
 );
+
 void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 {
 	volatile u8 *d = (volatile u8 *)dst;
