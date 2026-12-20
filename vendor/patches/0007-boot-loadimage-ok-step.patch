@@ -1,0 +1,18 @@
+From 0000000000000000000000000000000000000007 Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Mon, 20 Dec 2026 18:20:00 +0800
+Subject: [PATCH 7/7] boot: show LoadImage success before StartImage
+
+---
+--- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
+@@ -208,7 +208,8 @@
+     CpuDeadLoop ();
+     goto Done;
+   }
+ 
++  UniXNUUiBootLine (0, "boot: LoadImage OK");
+   //
+   // Diagnostic (0006): snapshot the kernel stub's __efistub_efi_system_table
+   // slot (image offset 0x1733c60) right after LoadImage and again after the
+   // banner is painted, so the panel can tell whether the background fill of
