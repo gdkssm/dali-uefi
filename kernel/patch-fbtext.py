@@ -403,7 +403,7 @@ void minis_fbd_hex(int row, unsigned long v)
 	unsigned long x = 650, y = 2170 + (unsigned long)row * 25;
 	int i, r, c, sy, sx;
 
-	if (!minis_fbd_ready || row < 0 || row > 4)
+	if (!minis_fbd_ready || row < 0 || row > 5)
 		return;
 	for (sy = 0; sy < 16; sy++) {
 		volatile u32 *p = (volatile u32 *)(minis_fbd_base + (y + sy) * minis_fbd_stride + x * 4);
@@ -432,19 +432,38 @@ void minis_fbd_hex(int row, unsigned long v)
 			minis_fbd_base + (y + 16) * minis_fbd_stride + (x + 16 * 12) * 4);
 }
 
-/* k85: two phases — read-only (row 3) / write-only (row 4), 1MB chunk display (16x fewer draws) */
+/* k86: two phases + elapsed ms, 4MB chunk draw (row3 read / row4 write / row5 ms) */
+static unsigned long minis_fbd_cntpct(void)
+{
+	unsigned long v;
+	__asm__ volatile("mrs %0, cntpct_el0" : "=r"(v));
+	return v;
+}
+static unsigned long minis_fbd_cntfrq(void)
+{
+	unsigned long v;
+	__asm__ volatile("mrs %0, cntfrq_el0" : "=r"(v));
+	return v;
+}
+static void minis_fbd_ms(unsigned long p0, unsigned long frq)
+{
+	unsigned long d = minis_fbd_cntpct() - p0;
+	minis_fbd_hex(5, frq ? (d * 1000UL) / frq : d);
+}
 void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 {
 	volatile u8 *d = (volatile u8 *)dst;
 	const volatile u8 *s = (const volatile u8 *)src;
-	unsigned long i = 0, acc = 0;
+	unsigned long i = 0, acc = 0, frq = minis_fbd_cntfrq();
+	unsigned long p0 = minis_fbd_cntpct();
 
 	minis_fbd_hex(3, 0);
 	minis_fbd_hex(4, 0);
+	minis_fbd_ms(p0, frq);
 	while (i < len) {
 		unsigned long chunk = len - i, end, j, n8;
-		if (chunk > 0x100000UL)
-			chunk = 0x100000UL;
+		if (chunk > 0x400000UL)
+			chunk = 0x400000UL;
 		end = i + chunk;
 		if ((((unsigned long)s | i) & 7) == 0) {
 			const volatile u64 *s8 = (const volatile u64 *)(s + i);
@@ -456,14 +475,13 @@ void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 		for (; i < end; i++)
 			acc += s[i];
 		minis_fbd_hex(3, i);
+		minis_fbd_ms(p0, frq);
 	}
-	if (acc == 0x123456789abcdefULL)
-		minis_fbd_hex(0, acc);
 	i = 0;
 	while (i < len) {
 		unsigned long chunk = len - i, end, j, n8;
-		if (chunk > 0x100000UL)
-			chunk = 0x100000UL;
+		if (chunk > 0x400000UL)
+			chunk = 0x400000UL;
 		end = i + chunk;
 		if ((((unsigned long)d | i) & 7) == 0) {
 			volatile u64 *d8 = (volatile u64 *)(d + i);
@@ -475,7 +493,10 @@ void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 		for (; i < end; i++)
 			d[i] = 0;
 		minis_fbd_hex(4, i);
+		minis_fbd_ms(p0, frq);
 	}
+	if (acc == 0x123456789abcdefULL)
+		minis_fbd_hex(0, acc);
 }
 /* DALI FBTEXT stub helper end */
 '''
