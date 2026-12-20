@@ -113,7 +113,8 @@ def bare_block(x, y, color, size=24):
         "\tmov\tx10, #%d\n"
         "71:\tmov\tx13, x9\n"
         "\tmov\tx14, #%d\n"
-        "72:\tstr\tw16, [x13], #4\n"
+        "72:\tstr\tw16, [x13]\n"
+        "\tadd\tx13, x13, #4\n"
         "\tsubs\tx14, x14, #1\n"
         "\tb.ne\t72b\n"
         "\tadd\tx9, x9, x10\n"
@@ -353,6 +354,22 @@ void minis_fbd_mark(int digit)
 				minis_fbd_base + (y + 7 * 24) * minis_fbd_stride + (x + 5 * 24) * 4);
 	}
 }
+/* k77: stub staircase — 24x24 white blocks at y=2100, x=900+30*(n-1), n=1..12 */
+void minis_fbd_step(int n)
+{
+	unsigned long x = 900 + (unsigned long)(n - 1) * 30, y = 2100;
+	int i, j;
+
+	if (!minis_fbd_ready || n < 1 || n > 12)
+		return;
+	for (i = 0; i < 24; i++) {
+		volatile u32 *p = (volatile u32 *)(minis_fbd_base + (y + i) * minis_fbd_stride + x * 4);
+		for (j = 0; j < 24; j++)
+			p[j] = 0xffffffff;
+	}
+	minis_fbd_flush(minis_fbd_base + y * minis_fbd_stride + x * 4,
+			minis_fbd_base + (y + 24) * minis_fbd_stride + x * 4);
+}
 /* DALI FBTEXT stub helper end */
 '''
 
@@ -377,8 +394,30 @@ patch_stub(esrc, r"^[ \t]*WRITE_ONCE\(efi_system_table, systab\);\n",
 
 fsrc = 'drivers/firmware/efi/libstub/fdt.c'
 patch_stub(fsrc, r"#include \"efistub\.h\"\n",
-           "\nextern void minis_fbd_capture(void);\nextern void minis_fbd_mark(int digit);\n")
+           "\nextern void minis_fbd_capture(void);\nextern void minis_fbd_mark(int digit);\nextern void minis_fbd_step(int n);\n")
 patch_stub(fsrc, r"^[ \t]*efi_info\(\"Exiting boot services\.\.\.\\n\"\);\n",
            "\tminis_fbd_mark(2);\n")
 patch_stub(fsrc, r"^[ \t]*status = efi_exit_boot_services\(handle, &priv, exit_boot_func\);\n",
            "\tminis_fbd_mark(3);\n")
+
+# k77: stub staircase probes — 白块 (24x24) @ y=2100, x=900+30*(n-1)
+c2src = 'drivers/firmware/efi/libstub/efi-stub.c'
+patch_stub(c2src, r"#include \"efistub\.h\"\n", "\nextern void minis_fbd_step(int n);\n")
+patch_stub(esrc, r"^\tstatus = efi_handle_cmdline\(image, &cmdline_ptr\);\n", "\tminis_fbd_step(1);\n")
+patch_stub(esrc, r"^\tkernel_image_offset = image_addr - \(unsigned long\)image->image_base;\n", "\tminis_fbd_step(2);\n")
+patch_stub(c2src, r"^\tdpy = setup_primary_display\(\);\n", "\tminis_fbd_step(3);\n")
+patch_stub(c2src, r"^\tefi_load_initrd\(image, ULONG_MAX, efi_get_max_initrd_addr\(image_addr\),\n\t\t\tNULL\);\n", "\tminis_fbd_step(4);\n")
+patch_stub(c2src, r"^\tinstall_memreserve_table\(\);\n", "\tminis_fbd_step(5);\n")
+patch_stub(fsrc, r"^[ \t]*efi_info\(\"Exiting boot services\.\.\.\\n\"\);\n", "\tminis_fbd_step(6);\n")
+
+# k80: staircase steps 7..12 — locate hang inside handle_kernel_image / efi_kaslr_relocate_kernel
+asrc = 'drivers/firmware/efi/libstub/arm64-stub.c'
+ksrc = 'drivers/firmware/efi/libstub/kaslr.c'
+patch_stub(asrc, r"#include \"efistub\.h\"\n", "\nextern void minis_fbd_step(int n);\n")
+patch_stub(ksrc, r"#include \"efistub\.h\"\n", "\nextern void minis_fbd_step(int n);\n")
+patch_stub(asrc, r"^[ \t]*unsigned long kernel_size, kernel_codesize, kernel_memsize;\n", "\tminis_fbd_step(7);\n")
+patch_stub(asrc, r"^[ \t]*\*image_addr = \(unsigned long\)_text;\n", "\tminis_fbd_step(8);\n")
+patch_stub(ksrc, r"^[ \t]*u64 min_kimg_align = efi_get_kimg_min_align\(\);\n", "\tminis_fbd_step(9);\n")
+patch_stub(ksrc, r"^[ \t]*int map_offset;\n", "\tminis_fbd_step(10);\n")
+patch_stub(ksrc, r"^[ \t]*status = efi_get_memory_map\(&map, false\);\n", "\tminis_fbd_step(11);\n")
+patch_stub(ksrc, r"status = efi_allocate_pages_aligned\(\*reserve_size, reserve_addr,\n\s+ULONG_MAX, min_kimg_align,\n\s+EFI_LOADER_CODE\);\n", "\tminis_fbd_step(12);\n")
