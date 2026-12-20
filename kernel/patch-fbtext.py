@@ -451,6 +451,7 @@ static void minis_fbd_ms(unsigned long p0, unsigned long frq)
 	minis_fbd_hex(5, frq ? (d * 1000UL) / frq : d);
 }
 /* k89: own EL1 vector for the copy loop — report Exceptions class + ESR/FAR/ELR */
+extern char minis_exc_vectors[];
 static unsigned long minis_old_vbar;
 static void minis_exc_set_vbar(unsigned long v)
 {
