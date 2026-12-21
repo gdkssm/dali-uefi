@@ -638,6 +638,7 @@ __asm__(
 "bl minis_exc_dispatch\n"
 "ldr x2, [sp, #248]\n"
 "msr spsr_el1, x2\n"
+"isb\n"
 "ldp x2, x3, [sp, #16]\n"
 "ldp x4, x5, [sp, #32]\n"
 "ldp x6, x7, [sp, #48]\n"
@@ -667,6 +668,7 @@ void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 
 	__asm__ volatile("mrs %0, vbar_el1" : "=r"(minis_old_vbar));
 	minis_exc_set_vbar((unsigned long)minis_exc_vectors);
+	__asm__ volatile("msr daifset, #0xf" ::: "memory");
 	minis_fbd_hex(3, 0);
 	minis_fbd_hex(4, 0);
 	minis_fbd_ms(p0, frq);
@@ -709,6 +711,7 @@ void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 		minis_fbd_hex(4, i);
 		minis_fbd_ms(p0, frq);
 	}
+	__asm__ volatile("msr daifclr, #0xf" ::: "memory");
 	minis_exc_set_vbar(minis_old_vbar);
 	if (acc == 0x123456789abcdefULL)
 		minis_fbd_hex(0, acc);
