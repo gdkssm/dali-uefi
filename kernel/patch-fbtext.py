@@ -696,8 +696,9 @@ void minis_fbd_copy(void *dst, const void *src, unsigned long len)
 	i = 0;
 	while (i < len) {
 		unsigned long chunk = len - i, end, j, n8;
-		if (chunk > 0x400000UL)
-			chunk = 0x400000UL;
+		/* k93: report destination zero-fill progress every 128 KiB. */
+		if (chunk > 0x20000UL)
+			chunk = 0x20000UL;
 		end = i + chunk;
 		if ((((unsigned long)d | i) & 7) == 0) {
 			volatile u64 *d8 = (volatile u64 *)(d + i);
