@@ -1,0 +1,17 @@
+--- a/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
++++ b/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
+@@ -367,4 +367,14 @@
+   SerialPortWrite ((UINT8 *)Buffer, CharCount);
+   UnicodeSPrintAsciiFormat (UnicodeBuffer, MAX_PRINT_CHARS, Buffer);
++  LogToConsole (UnicodeBuffer);
++
++  // SPSR.M[3:2] identifies the interrupted exception level.
++  CharCount = AsciiSPrint (Buffer, sizeof (Buffer),
++                          "SRCEL %lx M %lx\n",
++                          (SystemContext.SystemContextAArch64->SPSR >> 2) & 3,
++                          SystemContext.SystemContextAArch64->SPSR & 0xf);
++  SerialPortWrite ((UINT8 *)Buffer, CharCount);
++  UnicodeSPrintAsciiFormat (UnicodeBuffer, MAX_PRINT_CHARS, Buffer);
++  LogToConsole (UnicodeBuffer);
+ 
+   DEBUG_CODE_BEGIN ();
