@@ -8,12 +8,12 @@ buffer at exception entry, before the text-console diagnostic path.
 ---
 --- a/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
 +++ b/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
-@@ -335,4 +335,40 @@
+@@ -339,5 +339,41 @@
      for (I = 0; I < 200 * 1280 * 4; I += 64) {
        ArmCleanDataCacheEntryByMVA ((UINTN)Fb + I);
      }
    }
-+
+ 
 +  // MINIS-DIAG 0014: four register rows (ELR, ESR, FAR, SPSR), each
 +  // encoded as 16 nibbles with four visible bit cells per nibble.
 +  {
