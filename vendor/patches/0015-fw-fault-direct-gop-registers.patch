@@ -727,8 +727,8 @@
 +        for (K = 0; K < 24; K++) for (J = 0; J < 16; J++)
 +          Fb[(20 + Row * 30 + K) * 1280 + I * 16 + J] = 0x00FFFFFF;
 +    }
-+    ArmDataSynchronizationBarrier ();
-+    WriteBackInvalidateDataCacheRange ((VOID *)(UINTN)0xFC990000, 1280 * 150 * sizeof (UINT32));
++    for (I = 0; I < 150 * 1280 * 4; I += 64)
++      ArmCleanDataCacheEntryByMVA ((UINTN)Fb + I);
 +  }
 +
 +  // Dump the fault to the GOP framebuffer directly (identity mapped).
