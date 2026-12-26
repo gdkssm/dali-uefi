@@ -8,7 +8,7 @@ buffer at exception entry, before the text-console diagnostic path.
 ---
 --- a/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
 +++ b/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
-@@ -335,5 +335,38 @@
+@@ -335,4 +335,40 @@
      for (I = 0; I < 200 * 1280 * 4; I += 64) {
        ArmCleanDataCacheEntryByMVA ((UINTN)Fb + I);
      }
