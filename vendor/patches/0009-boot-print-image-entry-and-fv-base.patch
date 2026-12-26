@@ -1,0 +1,17 @@
+From 0000000000000000000000000000000000000009 Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Sat, 26 Dec 2026 13:55:00 +0800
+Subject: [PATCH] boot: show loaded image entry before StartImage
+
+Print the loaded PE base, size, and end address on the panel immediately
+before StartImage transfers control.
+
+---
+--- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
+@@ -255,0 +256,5 @@
++  AsciiSPrint (Trace8, sizeof (Trace8), "P %lx-%lx",
++    (UINT64)(UINTN)Loaded->ImageBase,
++    (UINT64)(UINTN)Loaded->ImageBase + Loaded->ImageSize);
++  UniXNUUiBootLine (1, Trace8);
++
