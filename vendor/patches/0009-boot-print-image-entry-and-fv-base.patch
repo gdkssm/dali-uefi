@@ -3,15 +3,28 @@ From: minis <a@b>
 Date: Sat, 26 Dec 2026 13:55:00 +0800
 Subject: [PATCH] boot: show loaded image entry before StartImage
 
-Print the loaded PE base, size, and end address on the panel immediately
-before StartImage transfers control.
+Print checked loaded-image bounds and explicit handoff markers before
+StartImage transfers control.
 
 ---
 --- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
-@@ -255,0 +256,5 @@
-+  AsciiSPrint (Trace8, sizeof (Trace8), "P %lx-%lx",
-+    (UINT64)(UINTN)Loaded->ImageBase,
+@@ -257,4 +257,18 @@
+   UniXNUUiBootLine (4, "boot: StartImage -> kernel");
+   ExitData     = NULL;
+   ExitDataSize = 0;
++  if (EFI_ERROR (gBS->HandleProtocol (Image, &gEfiLoadedImageProtocolGuid,
++                                      (VOID **)&Loaded)) ||
++      (Loaded == NULL) || (Loaded->ImageBase == NULL) || (Loaded->ImageSize == 0))
++  {
++    UniXNUUiBootBanner ("LI NO IMAGE");
++    CpuDeadLoop ();
++  }
++
++  AsciiSPrint (Trace8, sizeof (Trace8), "LI %lx %lx",
++    (UINT64)(UINTN)Loaded->ImageBase, (UINT64)(UINTN)Loaded->ImageSize);
++  UniXNUUiBootBanner (Trace8);
++  AsciiSPrint (Trace8, sizeof (Trace8), "SI %lx",
 +    (UINT64)(UINTN)Loaded->ImageBase + Loaded->ImageSize);
 +  UniXNUUiBootLine (1, Trace8);
-+
+   Status       = gBS->StartImage (Image, &ExitDataSize, &ExitData);

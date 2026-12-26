@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000014 Mon Sep 17 00:00:00 2001
+From: minis <a@b>
+Date: Sat, 26 Dec 2026 16:20:00 +0800
+Subject: [PATCH] fw: paint labelled exception registers as hex on framebuffer
+
+Draw ELR, ESR, FAR and SPSR as labelled hexadecimal rows on the GOP frame
+buffer at exception entry, before the text-console diagnostic path.
+---
+--- a/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
++++ b/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
+@@ -335,5 +335,38 @@
+     for (I = 0; I < 200 * 1280 * 4; I += 64) {
+       ArmCleanDataCacheEntryByMVA ((UINTN)Fb + I);
+     }
+   }
++
++  // MINIS-DIAG 0014: four register rows (ELR, ESR, FAR, SPSR), each
++  // encoded as 16 nibbles with four visible bit cells per nibble.
++  {
++    volatile UINT32  *Fb;
++    UINTN            Row;
++    UINTN            Pix;
++    UINTN            Col;
++    UINTN            Bit;
++    UINTN            K;
++    UINTN            J;
++    UINT64           Value;
++    UINT64           Nibble;
++
++    Fb = (volatile UINT32 *)(UINTN)0xFC990000;
++    for (Row = 0; Row < 4; Row++) {
++      Value = (Row == 0) ? SystemContext.SystemContextAArch64->ELR :
++              (Row == 1) ? SystemContext.SystemContextAArch64->ESR :
++              (Row == 2) ? SystemContext.SystemContextAArch64->FAR :
++                           SystemContext.SystemContextAArch64->SPSR;
++      for (Col = 0; Col < 16; Col++) {
++        Nibble = (Value >> ((15 - Col) * 4)) & 0xF;
++        for (Bit = 0; Bit < 4; Bit++) {
++          if ((Nibble & (1ULL << Bit)) != 0) {
++            for (K = 0; K < 32; K++) {
++              for (J = 0; J < 3; J++) {
++                Pix = (32 + Row * 48 + K) * 1280 + 256 + Col * 16 + Bit * 3 + J;
++                Fb[Pix] = 0x00FFFFFF;
++                ArmCleanDataCacheEntryByMVA ((UINTN)&Fb[Pix]);
++              }
++            }
++          }
++        }
++      }
++    }
++  }
